@@ -30,11 +30,10 @@ const state = {
 };
 
 const toneFor = (score) => (score >= 60 ? 'good' : score >= 35 ? 'warn' : 'bad');
-const toneColor = { good: '#12965a', warn: '#c98a06', bad: '#d23c3c' };
 
 function setStatus(text, tone = '') {
   els.scoreStatus.textContent = text;
-  els.scoreStatus.className = `badge ${tone}`.trim();
+  els.scoreStatus.className = `status ${tone}`.trim();
 }
 
 /* ---------- Map ---------- */
@@ -42,8 +41,11 @@ function setStatus(text, tone = '') {
 const map = L.map('map', { zoomControl: true }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
+  className: 'muted-tiles',
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
+
+const pinIcon = L.divIcon({ className: 'site-pin', html: '<span></span>', iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -14] });
 
 let marker = null;
 let radiusCircle = null;
@@ -54,16 +56,16 @@ function dropPin(lat, lng) {
   state.analysis = null;
   const latlng = L.latLng(lat, lng);
   if (marker) marker.setLatLng(latlng);
-  else marker = L.marker(latlng).addTo(map);
+  else marker = L.marker(latlng, { icon: pinIcon }).addTo(map);
 
   if (radiusCircle) radiusCircle.setLatLng(latlng);
   else {
     radiusCircle = L.circle(latlng, {
-      radius: 1000, color: '#1f5eff', weight: 1.5, fillOpacity: 0.06, interactive: false,
+      radius: 1000, color: '#1f4a3b', weight: 1, dashArray: '4 5', fillColor: '#1f4a3b', fillOpacity: 0.06, interactive: false,
     }).addTo(map);
   }
 
-  els.coords.innerHTML = `Pinned at <strong>${lat.toFixed(5)}, ${lng.toFixed(5)}</strong> · analyzing a 1 km radius`;
+  els.coords.innerHTML = `<strong>${lat.toFixed(5)}° N, ${lng.toFixed(5)}° E</strong> · 1 km analysis radius`;
   analyzeLocation(lat, lng);
 }
 
@@ -105,9 +107,10 @@ async function analyzeLocation(lat, lng) {
   const controller = new AbortController();
   activeRequest = controller;
 
-  setStatus('Analyzing…');
+  setStatus('Analysing', 'busy');
   els.scoreBody.className = 'score-body empty';
-  els.scoreBody.innerHTML = '<div class="loading"><span class="spinner"></span>Querying OpenStreetMap for nearby landmarks…</div>';
+  els.scoreBody.innerHTML = `<div class="loading"><span class="spinner"></span>Querying OpenStreetMap for nearby landmarks. This can take up to 30 seconds.</div>
+    <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>`;
 
   try {
     const res = await fetch('/api/analyze/location', {
@@ -125,7 +128,7 @@ async function analyzeLocation(lat, lng) {
     setStatus('Unavailable', 'bad');
     els.scoreBody.className = 'score-body error';
     els.scoreBody.innerHTML = `<p>${escapeHTML(err.message)}</p>
-      <button type="button" class="ghost retry-btn" id="retry-analysis">Retry analysis</button>`;
+      <button type="button" class="btn btn-line btn-sm retry-btn" id="retry-analysis">Retry analysis</button>`;
     document.getElementById('retry-analysis').addEventListener('click', () => analyzeLocation(lat, lng));
   } finally {
     if (activeRequest === controller) activeRequest = null;
@@ -134,73 +137,107 @@ async function analyzeLocation(lat, lng) {
 
 function renderScore(data) {
   const tone = toneFor(data.score);
-  setStatus(`${data.rating}${data.cached ? ' · cached' : ''}`, tone);
+  setStatus(data.cached ? 'Cached' : 'Live', 'good');
 
   const factors = data.breakdown
     .map((f) => {
       const pct = f.weight > 0 ? (f.points / f.weight) * 100 : 0;
       return `
-        <div class="factor">
+        <li class="factor">
           <div class="factor-top">
-            <span>${escapeHTML(f.label)} <strong>(${f.count})</strong></span>
-            <span>${f.points} / ${f.weight}</span>
+            <span class="factor-name">${escapeHTML(f.label)}</span>
+            <span class="factor-count">${f.count.toLocaleString('en-IN')}</span>
+            <span class="factor-pts">${f.points} / ${f.weight}</span>
           </div>
           <div class="bar"><i style="width:${pct}%"></i></div>
-        </div>`;
+        </li>`;
     })
     .join('');
 
-  const fetched = new Date(data.fetchedAt).toLocaleTimeString();
-  const staleNote = data.stale ? ' · showing last known data (live source unavailable)' : '';
+  const fetched = new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const staleNote = data.stale ? ' · last known data, live source unavailable' : '';
 
   els.scoreBody.className = 'score-body';
   els.scoreBody.innerHTML = `
-    <div class="score-ring" style="--pct:${data.score};--ring:${toneColor[tone]}">
-      <div class="score-ring-inner">
-        <div><div class="score-value">${data.score}</div><div class="score-label">out of 100</div></div>
-      </div>
+    <div class="score-figure">
+      <span class="score-value">${data.score}</span><span class="score-of">/ 100</span>
+      <span class="status score-rating ${tone}">${escapeHTML(data.rating)}</span>
     </div>
-    <div>${factors}</div>
-    <p class="score-meta">Counts within ${data.radiusMeters} m · data fetched ${fetched}${staleNote}</p>`;
+    <div class="score-gauge"><i style="width:${data.score}%"></i></div>
+    <ul class="factors">${factors}</ul>
+    <p class="score-meta">Within ${data.radiusMeters / 1000} km of the pin · OpenStreetMap data fetched ${fetched}${staleNote}</p>`;
 
-  marker?.bindPopup(`<strong>Accessibility: ${data.score}/100</strong><br>${escapeHTML(data.rating)}`).openPopup();
+  marker?.bindPopup(`<div class="popup-score">${data.score}<span class="popup-label"> / 100</span></div><div class="popup-label">${escapeHTML(data.rating)} accessibility</div>`).openPopup();
 }
 
 /* ---------- Financial dashboard ---------- */
 
-function metric(label, value, sub = '', tone = '') {
-  return `<div class="metric ${tone}"><div class="metric-label">${label}</div><div class="metric-value">${value}</div>${
-    sub ? `<div class="metric-sub">${sub}</div>` : ''
-  }</div>`;
+function inWords(value) {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  if (value >= 1e7) return `₹${(value / 1e7).toFixed(2)} crore`;
+  if (value >= 1e5) return `₹${(value / 1e5).toFixed(2)} lakh`;
+  return formatINR(value);
+}
+
+const figure = (label, value, unit, sub, primary = false) => `
+  <div class="figure${primary ? ' figure-primary' : ''}">
+    <span class="figure-label">${label}</span>
+    <span class="figure-value">${value}${unit ? `<small>${unit}</small>` : ''}</span>
+    <span class="figure-sub">${sub}</span>
+  </div>`;
+
+const ledgerRow = (label, value, note = '', tone = '') => `
+  <div class="ledger-row"><dt>${label}${note ? `<small>${note}</small>` : ''}</dt><dd class="${tone}">${value}</dd></div>`;
+
+function verdictNote(inputs, r) {
+  const spread = Math.abs(r.yieldSpread).toFixed(2);
+  if (r.netAnnualCashFlow <= 0) {
+    return 'Rent after vacancy does not cover maintenance and tax. The property loses money every year at these assumptions.';
+  }
+  if (r.yieldSpread >= 0) {
+    return `A net yield of <strong>${r.netYield.toFixed(2)}%</strong> clears the ${inputs.loanRate}% loan rate by ${spread} points, so borrowing to buy would add to returns.`;
+  }
+  return `A net yield of <strong>${r.netYield.toFixed(2)}%</strong> sits ${spread} points below the ${inputs.loanRate}% loan rate. A loan-funded purchase would dilute returns; it works best as an all-cash or low-leverage hold.`;
 }
 
 function renderMetrics(inputs, r) {
-  const netTone = r.netYield >= 6 ? 'good' : r.netYield >= 3.5 ? 'warn' : 'bad';
-  const spreadTone = r.yieldSpread >= 0 ? 'good' : 'bad';
-  const payback = Number.isFinite(r.paybackYears) ? `${r.paybackYears.toFixed(1)} yrs` : 'Never';
-  const paybackTone = !Number.isFinite(r.paybackYears) ? 'bad' : r.paybackYears <= 15 ? 'good' : 'warn';
+  const pct = (v) => (Number.isFinite(v) ? v.toFixed(2) : '—');
+  const hasPayback = Number.isFinite(r.paybackYears);
 
-  els.resultsTitle.textContent = `5 · Yield Summary${inputs.propertyName ? ` — ${inputs.propertyName}` : ''}`;
+  els.resultsTitle.textContent = inputs.propertyName || 'Yield summary';
 
-  els.metrics.innerHTML = [
-    metric('Gross Rental Yield', formatPct(r.grossYield), `${formatINR(r.annualRent)} / yr rent`),
-    metric('Net Rental Yield', formatPct(r.netYield), `${formatINR(r.netAnnualCashFlow)} / yr net`, netTone),
-    metric('Payback Period', payback, `on ${formatINR(r.totalCapital)} capital`, paybackTone),
-    metric('Price / Sq. Ft.', formatINR(r.pricePerSqFt), `adj. price ${formatINR(r.price)}`),
-    metric('Rent / Sq. Ft. / Mo', formatINR(r.rentPerSqFt), `${formatINR(r.rentPerSqFt * 12)} / sq ft / yr`),
-    metric('Spread vs Loan Rate', `${r.yieldSpread >= 0 ? '+' : ''}${formatPct(r.yieldSpread)}`, `net yield − ${formatPct(inputs.loanRate)}`, spreadTone),
-    metric('10-Yr Cumulative Cash', formatINR(r.tenYearCashFlow), `with ${inputs.escalation}% annual escalation`, r.tenYearCashFlow >= 0 ? '' : 'bad'),
-    metric('Monthly Net Profit', formatINR(r.monthly.netProfit), `after ${inputs.vacancy}% vacancy`, r.monthly.netProfit >= 0 ? '' : 'bad'),
-    metric('Total Initial Capital', formatINR(r.totalCapital), 'price + registration & fit-out'),
-  ].join('');
+  els.metrics.innerHTML = `
+    <div class="headline">
+      ${figure('Net yield', pct(r.netYield), Number.isFinite(r.netYield) ? '%' : '', `${formatINR(r.netAnnualCashFlow)} a year`, true)}
+      ${figure('Gross yield', pct(r.grossYield), Number.isFinite(r.grossYield) ? '%' : '', `${formatINR(r.annualRent)} rent`)}
+      ${figure('Payback', hasPayback ? r.paybackYears.toFixed(1) : 'Never', hasPayback ? 'yrs' : '', 'simple, flat rent')}
+    </div>
+    <dl class="ledger">
+      ${ledgerRow('Total initial capital', formatINR(r.totalCapital), 'Price plus registration and fit-out')}
+      ${ledgerRow('Price per sq ft', formatINR(r.pricePerSqFt), inputs.priceAdj ? `After ${inputs.priceAdj > 0 ? '+' : ''}${inputs.priceAdj}% price adjustment` : '')}
+      ${ledgerRow('Rent per sq ft', `${formatINR(r.rentPerSqFt)} / mo`)}
+      ${ledgerRow('Monthly net profit', formatINR(r.monthly.netProfit), `After ${inputs.vacancy}% vacancy and expenses`, r.monthly.netProfit < 0 ? 'bad' : '')}
+      ${ledgerRow('Spread over loan rate', `${r.yieldSpread >= 0 ? '+' : ''}${pct(r.yieldSpread)} pts`, `Net yield against ${inputs.loanRate}% borrowing cost`, r.yieldSpread >= 0 ? 'good' : 'bad')}
+      ${ledgerRow('Ten-year cumulative cash', formatINR(r.tenYearCashFlow), `With ${inputs.escalation}% annual rent escalation`, r.tenYearCashFlow < 0 ? 'bad' : '')}
+    </dl>
+    <p class="verdict-note">${verdictNote(inputs, r)}</p>`;
 
   const verdict = dealVerdict(r);
   els.verdict.textContent = verdict.label;
-  els.verdict.className = `badge ${verdict.tone}`;
+  els.verdict.className = `status ${verdict.tone}`;
+
+  for (const hint of document.querySelectorAll('[data-hint]')) {
+    const value = inputs[hint.dataset.hint];
+    hint.textContent = value >= 1e5 ? inWords(value) : '';
+  }
+  for (const range of els.calcForm.ownerDocument.querySelectorAll('input[type="range"]')) {
+    const span = Number(range.max) - Number(range.min);
+    range.style.setProperty('--fill', `${((Number(range.value) - Number(range.min)) / span) * 100}%`);
+  }
 
   els.breakEvenNote.innerHTML = r.breakEvenYear == null
-    ? `Cumulative cash flow does <strong>not</strong> recover the ${formatINR(r.totalCapital)} invested within 10 years (reaches ${formatPct((r.tenYearCashFlow / r.totalCapital) * 100, 1)} of capital).`
-    : `Break-even in <strong>year ${Math.ceil(r.breakEvenYear)}</strong> (≈ ${r.breakEvenYear.toFixed(1)} years with escalation), highlighted on the chart.`;
+    ? `Cumulative cash flow recovers <strong>${formatPct((r.tenYearCashFlow / r.totalCapital) * 100, 1)}</strong> of the ${inWords(r.totalCapital)} invested within ten years. Break-even falls beyond the projection.`
+    : `Capital is recovered in <strong>year ${Math.ceil(r.breakEvenYear)}</strong> (about ${r.breakEvenYear.toFixed(1)} years with rent escalation), marked on the chart.`;
 }
 
 /* ---------- Saved properties ---------- */
@@ -233,7 +270,7 @@ function loadProperty(property) {
   const { lat, lng } = property.location;
   map.setView([lat, lng], Math.max(map.getZoom(), 15));
   dropPin(lat, lng);
-  document.querySelector('.column-finance').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.querySelector('.row-site')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 initCharts();

@@ -5,9 +5,9 @@ import { escapeHTML } from './utils.js';
 const MAX_COMPARE = 3;
 
 const STORAGE_LABELS = {
-  mongo: ['MongoDB', 'good'],
-  memory: ['Server memory + browser', 'warn'],
-  offline: ['Offline · browser only', 'bad'],
+  mongo: ['Synced · MongoDB', 'good'],
+  memory: ['Synced · this browser', 'warn'],
+  offline: ['Offline · this browser', 'bad'],
 };
 
 const effectivePrice = (p) => p.financials.price * (1 + (p.financials.priceAdj || 0) / 100);
@@ -16,18 +16,18 @@ const formatScore = (v) => (Number.isFinite(v) ? `${Math.round(v)} / 100` : 'Not
 
 const COMPARE_ROWS = [
   { label: 'Location', render: (p) => `${p.location.lat.toFixed(4)}, ${p.location.lng.toFixed(4)}` },
-  { label: 'Carpet Area', render: (p) => `${p.financials.area.toLocaleString('en-IN')} sq. ft.` },
-  { label: 'Purchase Price (adjusted)', render: (p) => formatINR(effectivePrice(p)) },
-  { label: 'Total Initial Capital', render: (p) => formatINR(effectivePrice(p) + p.financials.setupCost) },
-  { label: 'Monthly Rent', render: (p) => formatINR(p.financials.rent) },
-  { label: 'Price / Sq. Ft.', render: (p) => formatINR(effectivePrice(p) / p.financials.area) },
-  { label: 'Vacancy · Escalation', render: (p) => `${p.financials.vacancy}% · ${p.financials.escalation}%` },
-  { label: 'Gross Yield', render: (p) => formatPct(p.grossYield) },
-  { label: 'Net Yield', value: (p) => p.netYield, best: 'max', render: (p) => formatPct(p.netYield) },
-  { label: 'Payback Period', value: (p) => p.paybackPeriod, best: 'min', render: (p) => formatYears(p.paybackPeriod) },
-  { label: 'Location Score', value: (p) => p.locationScore, best: 'max', render: (p) => formatScore(p.locationScore) },
+  { label: 'Carpet area', render: (p) => `${p.financials.area.toLocaleString('en-IN')} sq. ft.` },
+  { label: 'Purchase price (adjusted)', render: (p) => formatINR(effectivePrice(p)) },
+  { label: 'Total initial capital', render: (p) => formatINR(effectivePrice(p) + p.financials.setupCost) },
+  { label: 'Monthly rent', render: (p) => formatINR(p.financials.rent) },
+  { label: 'Price per sq ft', render: (p) => formatINR(effectivePrice(p) / p.financials.area) },
+  { label: 'Vacancy · escalation', render: (p) => `${p.financials.vacancy}% · ${p.financials.escalation}%` },
+  { label: 'Gross yield', render: (p) => formatPct(p.grossYield) },
+  { label: 'Net yield', value: (p) => p.netYield, best: 'max', render: (p) => formatPct(p.netYield) },
+  { label: 'Payback period', value: (p) => p.paybackPeriod, best: 'min', render: (p) => formatYears(p.paybackPeriod) },
+  { label: 'Location score', value: (p) => p.locationScore, best: 'max', render: (p) => formatScore(p.locationScore) },
   {
-    label: 'Roads · Transit · Banks · Retail',
+    label: 'Roads · transit · banks · retail',
     render: (p) => {
       const c = p.landmarkCounts;
       return c ? `${c.highways} · ${c.transit} · ${c.banking} · ${c.retail}` : '—';
@@ -61,7 +61,7 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
   const setStorage = (mode) => {
     const [label, tone] = STORAGE_LABELS[mode] || STORAGE_LABELS.offline;
     els.badge.textContent = label;
-    els.badge.className = `badge ${tone}`;
+    els.badge.className = `status ${tone}`;
   };
 
   const flash = (message, tone = '') => {
@@ -73,7 +73,7 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
     for (const id of selected) if (!properties.some((p) => p.id === id)) selected.delete(id);
 
     if (!properties.length) {
-      els.list.innerHTML = '<li class="saved-empty">No saved properties yet. Drop a pin, tune the deal and press <strong>Save Property</strong>.</li>';
+      els.list.innerHTML = '<li class="saved-empty">No saved properties yet. Pin a site, shape the deal, then choose <strong>Save property</strong>.</li>';
     } else {
       const full = selected.size >= MAX_COMPARE;
       els.list.innerHTML = properties
@@ -84,24 +84,24 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
             <input type="checkbox" aria-label="Select ${escapeHTML(p.propertyName)} for comparison"
               ${checked ? 'checked' : ''} ${!checked && full ? 'disabled' : ''} />
             <div class="saved-main">
-              <div class="saved-name">${escapeHTML(p.propertyName)}${p.pendingSync ? '<span class="tag">not synced</span>' : ''}</div>
-              <div class="saved-meta">
-                <span>Net <strong>${formatPct(p.netYield)}</strong></span>
-                <span>Payback <strong>${formatYears(p.paybackPeriod)}</strong></span>
-                <span>Score <strong>${Number.isFinite(p.locationScore) ? Math.round(p.locationScore) : '—'}</strong></span>
-              </div>
-              <div class="saved-sub">${p.location.lat.toFixed(4)}, ${p.location.lng.toFixed(4)} · ${new Date(p.createdAt).toLocaleDateString('en-IN')}</div>
+              <div class="saved-name">${escapeHTML(p.propertyName)}${p.pendingSync ? '<span class="tag">Not synced</span>' : ''}</div>
+              <div class="saved-sub">${p.location.lat.toFixed(4)}° N, ${p.location.lng.toFixed(4)}° E · saved ${new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>
+            </div>
+            <div class="saved-stats">
+              <div class="saved-stat"><span>Net yield</span><strong>${formatPct(p.netYield)}</strong></div>
+              <div class="saved-stat"><span>Payback</span><strong>${formatYears(p.paybackPeriod)}</strong></div>
+              <div class="saved-stat"><span>Score</span><strong>${Number.isFinite(p.locationScore) ? Math.round(p.locationScore) : '—'}</strong></div>
             </div>
             <div class="saved-actions">
-              <button type="button" class="ghost small" data-action="load">Load</button>
-              <button type="button" class="ghost small danger" data-action="delete" aria-label="Delete ${escapeHTML(p.propertyName)}">Delete</button>
+              <button type="button" class="btn btn-quiet btn-sm" data-action="load">Load</button>
+              <button type="button" class="btn btn-quiet btn-sm danger" data-action="delete" aria-label="Delete ${escapeHTML(p.propertyName)}">Delete</button>
             </div>
           </li>`;
         })
         .join('');
     }
 
-    els.compareBtn.textContent = `Compare Selected (${selected.size}/${MAX_COMPARE})`;
+    els.compareBtn.textContent = selected.size ? `Compare ${selected.size} of ${MAX_COMPARE}` : 'Compare';
     els.compareBtn.disabled = selected.size < 2;
   }
 
@@ -111,11 +111,13 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
     const body = COMPARE_ROWS.map((row) => {
       const best = bestIndexes(chosen, row);
       const cells = chosen
-        .map((p, i) => `<td class="${best.has(i) ? 'best' : ''}">${escapeHTML(row.render(p))}${best.has(i) ? ' <span class="star" aria-label="best">★</span>' : ''}</td>`)
+        .map((p, i) => `<td class="${best.has(i) ? 'best' : ''}">${escapeHTML(row.render(p))}${best.has(i) ? '<span class="star" role="img" aria-label="best in row"></span>' : ''}</td>`)
         .join('');
       return `<tr class="${row.best ? 'key-row' : ''}"><th scope="row">${row.label}</th>${cells}</tr>`;
     }).join('');
     els.table.innerHTML = `<thead><tr><th scope="col">Metric</th>${head}</tr></thead><tbody>${body}</tbody>`;
+    const title = document.getElementById('compare-title');
+    if (title) title.textContent = `${chosen.length} properties, side by side`;
   }
 
   els.list.addEventListener('change', (e) => {

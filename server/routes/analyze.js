@@ -28,10 +28,10 @@ const cache = new TTLCache({
 });
 
 const FACTORS = [
-  { key: 'highways', label: 'Major Roads (Motorway / Trunk / Primary)', weight: 25, saturation: 10 },
-  { key: 'transit', label: 'Metro / Rail Stations', weight: 30, saturation: 2 },
-  { key: 'banking', label: 'Banks / ATMs', weight: 15, saturation: 8 },
-  { key: 'retail', label: 'Retail & Food Outlets', weight: 30, saturation: 60 },
+  { key: 'highways', label: 'Major roads', weight: 25, saturation: 10 },
+  { key: 'transit', label: 'Metro & rail stations', weight: 30, saturation: 2 },
+  { key: 'banking', label: 'Banks & ATMs', weight: 15, saturation: 8 },
+  { key: 'retail', label: 'Retail & food outlets', weight: 30, saturation: 60 },
 ];
 
 function buildQuery(lat, lng) {
