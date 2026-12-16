@@ -1,0 +1,20 @@
+{
+  "name": "property-yield-analyzer",
+  "version": "1.0.0",
+  "description": "Commercial Lease & Property Yield Analyzer: geospatial accessibility scoring and rental yield modeling",
+  "main": "server/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
+  }
+}

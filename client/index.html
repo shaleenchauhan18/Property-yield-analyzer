@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Commercial Lease & Property Yield Analyzer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◧</span>
+      <div>
+        <h1>Commercial Lease &amp; Property Yield Analyzer</h1>
+        <p>Location intelligence and rental yield modeling for commercial real estate</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="dashboard">
+    <section class="column column-location">
+      <article class="card map-card">
+        <div class="card-head">
+          <h2>1 · Pick a Location</h2>
+          <form id="search-form" class="search" autocomplete="off">
+            <input id="search-input" type="search" placeholder="Search a city, locality or address…" aria-label="Search location" />
+            <button type="submit">Search</button>
+          </form>
+        </div>
+        <div id="map" role="application" aria-label="Map. Click to drop a pin."></div>
+        <div class="coords" id="coords">Click anywhere on the map to drop a pin and analyze the site.</div>
+      </article>
+
+      <article class="card score-card">
+        <div class="card-head">
+          <h2>2 · Location Accessibility</h2>
+          <span class="badge" id="score-status">Awaiting pin</span>
+        </div>
+        <div id="score-body" class="score-body empty">
+          <p class="muted">The accessibility score blends nearby arterial roads, metro/rail stations, banking access and retail/food footfall within a 1 km radius.</p>
+        </div>
+      </article>
+    </section>
+
+    <section class="column column-finance">
+      <article class="card">
+        <div class="card-head">
+          <h2>3 · Deal Inputs</h2>
+          <button type="button" class="ghost" id="reset-inputs">Reset defaults</button>
+        </div>
+        <form id="calc-form" class="calc-grid" novalidate>
+          <label class="span-2">Property Name
+            <input name="propertyName" type="text" value="Connaught Place Retail Unit" placeholder="e.g. Connaught Place Retail Unit" />
+          </label>
+          <label>Carpet Area (sq. ft.)
+            <input name="area" type="number" min="1" step="1" value="1200" placeholder="1200" />
+          </label>
+          <label>Purchase Price (₹)
+            <input name="price" type="number" min="1" step="10000" value="15000000" placeholder="15000000" />
+          </label>
+          <label>Registration &amp; Fit-out (₹)
+            <input name="setupCost" type="number" min="0" step="10000" value="1500000" placeholder="1500000" />
+          </label>
+          <label>Expected Monthly Rent (₹)
+            <input name="rent" type="number" min="0" step="1000" value="90000" placeholder="90000" />
+          </label>
+          <label>Maintenance &amp; Property Tax / mo (₹)
+            <input name="expenses" type="number" min="0" step="500" value="8000" placeholder="8000" />
+          </label>
+          <label>Loan Interest Rate (%)
+            <input name="loanRate" type="number" min="0" max="30" step="0.05" value="9.5" placeholder="9.5" />
+          </label>
+        </form>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>4 · Stress Test</h2>
+        </div>
+        <div class="sliders">
+          <div class="slider">
+            <div class="slider-label"><span>Vacancy Buffer</span><output id="vacancy-out">8%</output></div>
+            <input form="calc-form" name="vacancy" type="range" min="0" max="25" step="0.5" value="8" />
+          </div>
+          <div class="slider">
+            <div class="slider-label"><span>Annual Rent Escalation</span><output id="escalation-out">5%</output></div>
+            <input form="calc-form" name="escalation" type="range" min="0" max="15" step="0.5" value="5" />
+          </div>
+          <div class="slider">
+            <div class="slider-label"><span>Purchase Price Adjustment</span><output id="priceAdj-out">0%</output></div>
+            <input form="calc-form" name="priceAdj" type="range" min="-20" max="20" step="1" value="0" />
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2 id="results-title">5 · Yield Summary</h2>
+          <span class="badge" id="deal-verdict">—</span>
+        </div>
+        <div class="metrics" id="metrics"></div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="card-head"><h2>10-Year Cash Flow vs. Capital Invested</h2></div>
+        <div class="chart-wrap tall"><canvas id="cashflow-chart" aria-label="10-year cumulative cash flow chart"></canvas></div>
+        <p class="chart-note" id="breakeven-note"></p>
+      </article>
+
+      <article class="card chart-card">
+        <div class="card-head"><h2>Monthly Gross Rent Allocation</h2></div>
+        <div class="chart-wrap"><canvas id="allocation-chart" aria-label="Monthly rent allocation chart"></canvas></div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">Map data © OpenStreetMap contributors · Proximity data via Overpass API · Geocoding via Nominatim</footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
