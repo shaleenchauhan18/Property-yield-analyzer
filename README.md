@@ -322,7 +322,7 @@ curl -X POST http://localhost:3000/api/analyze/location \
 **Prerequisites:** Node.js 20 or newer. MongoDB is optional.
 
 ```bash
-git clone <your-repo-url> property-yield-analyzer
+git clone https://github.com/shaleenchauhan18/Property-yield-analyzer.git property-yield-analyzer
 cd property-yield-analyzer
 npm install
 cp server/.env.example server/.env    # optional: edit PORT / MONGO_URI
