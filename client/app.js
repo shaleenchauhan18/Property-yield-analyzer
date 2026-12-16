@@ -1,4 +1,5 @@
-import { initCalculator, formatINR, formatPct } from './calculator.js';
+import { initCalculator, dealVerdict, formatINR, formatPct } from './calculator.js';
+import { initBrief } from './brief.js';
 import { initCharts, updateCharts } from './charts.js';
 import { initSavedProperties } from './properties.js';
 import { escapeHTML } from './utils.js';
@@ -193,13 +194,9 @@ function renderMetrics(inputs, r) {
     metric('Total Initial Capital', formatINR(r.totalCapital), 'price + registration & fit-out'),
   ].join('');
 
-  const verdict =
-    r.netAnnualCashFlow <= 0 ? ['Negative cash flow', 'bad']
-      : r.yieldSpread >= 0 ? ['Positive leverage', 'good']
-        : r.netYield >= 3.5 ? ['Yield below loan cost', 'warn']
-          : ['Weak yield', 'bad'];
-  els.verdict.textContent = verdict[0];
-  els.verdict.className = `badge ${verdict[1]}`;
+  const verdict = dealVerdict(r);
+  els.verdict.textContent = verdict.label;
+  els.verdict.className = `badge ${verdict.tone}`;
 
   els.breakEvenNote.innerHTML = r.breakEvenYear == null
     ? `Cumulative cash flow does <strong>not</strong> recover the ${formatINR(r.totalCapital)} invested within 10 years (reaches ${formatPct((r.tenYearCashFlow / r.totalCapital) * 100, 1)} of capital).`
@@ -248,3 +245,4 @@ const calculator = initCalculator(els.calcForm, (inputs, result) => {
 });
 els.resetBtn.addEventListener('click', calculator.reset);
 initSavedProperties({ getSnapshot, onLoad: loadProperty });
+initBrief(() => state);

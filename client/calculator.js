@@ -79,6 +79,13 @@ export function computeYield(inputs) {
   };
 }
 
+export function dealVerdict(result) {
+  if (result.netAnnualCashFlow <= 0) return { label: 'Negative cash flow', tone: 'bad' };
+  if (result.yieldSpread >= 0) return { label: 'Positive leverage', tone: 'good' };
+  if (result.netYield >= 3.5) return { label: 'Yield below loan cost', tone: 'warn' };
+  return { label: 'Weak yield', tone: 'bad' };
+}
+
 function findBreakEven(projection, capital) {
   if (capital <= 0) return 0;
   let previous = 0;

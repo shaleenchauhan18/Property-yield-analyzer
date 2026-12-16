@@ -114,6 +114,7 @@
         <div class="metrics" id="metrics"></div>
         <div class="save-row">
           <button type="button" id="save-property">Save Property</button>
+          <button type="button" class="ghost" id="export-brief">Export Investment Brief</button>
           <span class="save-status" id="save-status" role="status"></span>
         </div>
       </article>
@@ -141,6 +142,17 @@
     </div>
     <p class="muted small-text">★ marks the best value: highest Net Yield, shortest Payback Period and highest Location Score.</p>
   </dialog>
+
+  <div id="brief-overlay" class="brief-overlay" role="dialog" aria-modal="true" aria-label="Investment brief preview" hidden>
+    <div class="brief-toolbar">
+      <span>Preview: use <strong>Save as PDF</strong> as the printer destination.</span>
+      <div class="brief-toolbar-actions">
+        <button type="button" id="brief-print">Print / Save PDF</button>
+        <button type="button" class="ghost" id="brief-close">Close</button>
+      </div>
+    </div>
+    <article id="brief" class="brief"></article>
+  </div>
 
   <footer class="footer">Map data © OpenStreetMap contributors · Proximity data via Overpass API · Geocoding via Nominatim</footer>
 
