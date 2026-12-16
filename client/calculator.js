@@ -122,6 +122,14 @@ export function initCalculator(form, onChange) {
     update();
   };
 
+  const setValues = (values) => {
+    for (const [name, value] of Object.entries(values)) {
+      const el = form.elements.namedItem(name);
+      if (el && value !== undefined && value !== null) el.value = value;
+    }
+    update();
+  };
+
   update();
-  return { update, reset };
+  return { update, reset, setValues };
 }

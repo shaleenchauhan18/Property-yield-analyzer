@@ -1,0 +1,191 @@
+import { formatINR, formatPct } from './calculator.js';
+import { loadProperties, saveProperty, deleteProperty } from './storage.js';
+import { escapeHTML } from './utils.js';
+
+const MAX_COMPARE = 3;
+
+const STORAGE_LABELS = {
+  mongo: ['MongoDB', 'good'],
+  memory: ['Server memory + browser', 'warn'],
+  offline: ['Offline · browser only', 'bad'],
+};
+
+const effectivePrice = (p) => p.financials.price * (1 + (p.financials.priceAdj || 0) / 100);
+const formatYears = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} yrs` : 'Never');
+const formatScore = (v) => (Number.isFinite(v) ? `${Math.round(v)} / 100` : 'Not scored');
+
+const COMPARE_ROWS = [
+  { label: 'Location', render: (p) => `${p.location.lat.toFixed(4)}, ${p.location.lng.toFixed(4)}` },
+  { label: 'Carpet Area', render: (p) => `${p.financials.area.toLocaleString('en-IN')} sq. ft.` },
+  { label: 'Purchase Price (adjusted)', render: (p) => formatINR(effectivePrice(p)) },
+  { label: 'Total Initial Capital', render: (p) => formatINR(effectivePrice(p) + p.financials.setupCost) },
+  { label: 'Monthly Rent', render: (p) => formatINR(p.financials.rent) },
+  { label: 'Price / Sq. Ft.', render: (p) => formatINR(effectivePrice(p) / p.financials.area) },
+  { label: 'Vacancy · Escalation', render: (p) => `${p.financials.vacancy}% · ${p.financials.escalation}%` },
+  { label: 'Gross Yield', render: (p) => formatPct(p.grossYield) },
+  { label: 'Net Yield', value: (p) => p.netYield, best: 'max', render: (p) => formatPct(p.netYield) },
+  { label: 'Payback Period', value: (p) => p.paybackPeriod, best: 'min', render: (p) => formatYears(p.paybackPeriod) },
+  { label: 'Location Score', value: (p) => p.locationScore, best: 'max', render: (p) => formatScore(p.locationScore) },
+  {
+    label: 'Roads · Transit · Banks · Retail',
+    render: (p) => {
+      const c = p.landmarkCounts;
+      return c ? `${c.highways} · ${c.transit} · ${c.banking} · ${c.retail}` : '—';
+    },
+  },
+];
+
+function bestIndexes(properties, row) {
+  if (!row.best || properties.length < 2) return new Set();
+  const values = properties.map((p) => row.value(p));
+  const finite = values.filter(Number.isFinite);
+  if (!finite.length) return new Set();
+  const target = row.best === 'max' ? Math.max(...finite) : Math.min(...finite);
+  return new Set(values.flatMap((v, i) => (v === target ? [i] : [])));
+}
+
+export function initSavedProperties({ getSnapshot, onLoad }) {
+  const els = {
+    list: document.getElementById('saved-list'),
+    badge: document.getElementById('storage-badge'),
+    saveBtn: document.getElementById('save-property'),
+    saveStatus: document.getElementById('save-status'),
+    compareBtn: document.getElementById('compare-btn'),
+    dialog: document.getElementById('compare-dialog'),
+    table: document.getElementById('compare-table'),
+  };
+
+  let properties = [];
+  const selected = new Set();
+
+  const setStorage = (mode) => {
+    const [label, tone] = STORAGE_LABELS[mode] || STORAGE_LABELS.offline;
+    els.badge.textContent = label;
+    els.badge.className = `badge ${tone}`;
+  };
+
+  const flash = (message, tone = '') => {
+    els.saveStatus.textContent = message;
+    els.saveStatus.className = `save-status ${tone}`.trim();
+  };
+
+  function renderList() {
+    for (const id of selected) if (!properties.some((p) => p.id === id)) selected.delete(id);
+
+    if (!properties.length) {
+      els.list.innerHTML = '<li class="saved-empty">No saved properties yet. Drop a pin, tune the deal and press <strong>Save Property</strong>.</li>';
+    } else {
+      const full = selected.size >= MAX_COMPARE;
+      els.list.innerHTML = properties
+        .map((p) => {
+          const checked = selected.has(p.id);
+          return `
+          <li class="saved-item${checked ? ' selected' : ''}" data-id="${escapeHTML(p.id)}">
+            <input type="checkbox" aria-label="Select ${escapeHTML(p.propertyName)} for comparison"
+              ${checked ? 'checked' : ''} ${!checked && full ? 'disabled' : ''} />
+            <div class="saved-main">
+              <div class="saved-name">${escapeHTML(p.propertyName)}${p.pendingSync ? '<span class="tag">not synced</span>' : ''}</div>
+              <div class="saved-meta">
+                <span>Net <strong>${formatPct(p.netYield)}</strong></span>
+                <span>Payback <strong>${formatYears(p.paybackPeriod)}</strong></span>
+                <span>Score <strong>${Number.isFinite(p.locationScore) ? Math.round(p.locationScore) : '—'}</strong></span>
+              </div>
+              <div class="saved-sub">${p.location.lat.toFixed(4)}, ${p.location.lng.toFixed(4)} · ${new Date(p.createdAt).toLocaleDateString('en-IN')}</div>
+            </div>
+            <div class="saved-actions">
+              <button type="button" class="ghost small" data-action="load">Load</button>
+              <button type="button" class="ghost small danger" data-action="delete" aria-label="Delete ${escapeHTML(p.propertyName)}">Delete</button>
+            </div>
+          </li>`;
+        })
+        .join('');
+    }
+
+    els.compareBtn.textContent = `Compare Selected (${selected.size}/${MAX_COMPARE})`;
+    els.compareBtn.disabled = selected.size < 2;
+  }
+
+  function renderComparison() {
+    const chosen = properties.filter((p) => selected.has(p.id));
+    const head = chosen.map((p) => `<th scope="col">${escapeHTML(p.propertyName)}</th>`).join('');
+    const body = COMPARE_ROWS.map((row) => {
+      const best = bestIndexes(chosen, row);
+      const cells = chosen
+        .map((p, i) => `<td class="${best.has(i) ? 'best' : ''}">${escapeHTML(row.render(p))}${best.has(i) ? ' <span class="star" aria-label="best">★</span>' : ''}</td>`)
+        .join('');
+      return `<tr class="${row.best ? 'key-row' : ''}"><th scope="row">${row.label}</th>${cells}</tr>`;
+    }).join('');
+    els.table.innerHTML = `<thead><tr><th scope="col">Metric</th>${head}</tr></thead><tbody>${body}</tbody>`;
+  }
+
+  els.list.addEventListener('change', (e) => {
+    if (e.target.type !== 'checkbox') return;
+    const id = e.target.closest('.saved-item').dataset.id;
+    if (e.target.checked && selected.size < MAX_COMPARE) selected.add(id);
+    else selected.delete(id);
+    renderList();
+  });
+
+  els.list.addEventListener('click', async (e) => {
+    const button = e.target.closest('button[data-action]');
+    if (!button) return;
+    const property = properties.find((p) => p.id === button.closest('.saved-item').dataset.id);
+    if (!property) return;
+
+    if (button.dataset.action === 'load') {
+      onLoad(property);
+      flash(`Loaded “${property.propertyName}”.`);
+      return;
+    }
+
+    if (!window.confirm(`Delete “${property.propertyName}”? This cannot be undone.`)) return;
+    button.disabled = true;
+    try {
+      await deleteProperty(property);
+      properties = properties.filter((p) => p.id !== property.id);
+      renderList();
+      flash(`Deleted “${property.propertyName}”.`);
+    } catch (err) {
+      button.disabled = false;
+      flash(`Delete failed: ${err.message}`, 'bad');
+    }
+  });
+
+  els.saveBtn.addEventListener('click', async () => {
+    const snapshot = getSnapshot();
+    if (snapshot.error) {
+      flash(snapshot.error, 'bad');
+      return;
+    }
+    els.saveBtn.disabled = true;
+    try {
+      const { storage, property } = await saveProperty(snapshot.payload);
+      properties = [property, ...properties.filter((p) => p.id !== property.id)];
+      setStorage(storage);
+      renderList();
+      flash(storage === 'offline' ? 'Saved in this browser; will sync when the server is reachable.' : `Saved “${property.propertyName}”.`, 'good');
+    } catch (err) {
+      flash(`Save failed: ${err.message}`, 'bad');
+    } finally {
+      els.saveBtn.disabled = false;
+    }
+  });
+
+  els.compareBtn.addEventListener('click', () => {
+    renderComparison();
+    els.dialog.showModal();
+  });
+
+  els.dialog.addEventListener('click', (e) => {
+    if (e.target === els.dialog || e.target.closest('[data-close]')) els.dialog.close();
+  });
+
+  (async () => {
+    const result = await loadProperties();
+    properties = result.properties;
+    setStorage(result.storage);
+    renderList();
+  })();
+
+  renderList();
+}

@@ -41,6 +41,18 @@
           <p class="muted">The accessibility score blends nearby arterial roads, metro/rail stations, banking access and retail/food footfall within a 1 km radius.</p>
         </div>
       </article>
+
+      <article class="card saved-card">
+        <div class="card-head">
+          <h2>Saved Properties</h2>
+          <span class="badge" id="storage-badge">Connecting…</span>
+        </div>
+        <ul class="saved-list" id="saved-list" aria-live="polite"></ul>
+        <div class="saved-footer">
+          <span class="muted small-text">Select up to 3 to compare side by side.</span>
+          <button type="button" id="compare-btn" disabled>Compare Selected (0/3)</button>
+        </div>
+      </article>
     </section>
 
     <section class="column column-finance">
@@ -100,6 +112,10 @@
           <span class="badge" id="deal-verdict">—</span>
         </div>
         <div class="metrics" id="metrics"></div>
+        <div class="save-row">
+          <button type="button" id="save-property">Save Property</button>
+          <span class="save-status" id="save-status" role="status"></span>
+        </div>
       </article>
 
       <article class="card chart-card">
@@ -114,6 +130,17 @@
       </article>
     </section>
   </main>
+
+  <dialog id="compare-dialog" class="compare-dialog" aria-labelledby="compare-title">
+    <div class="dialog-head">
+      <h2 id="compare-title">Property Comparison</h2>
+      <button type="button" class="ghost" data-close aria-label="Close comparison">Close</button>
+    </div>
+    <div class="table-scroll">
+      <table class="compare-table" id="compare-table"></table>
+    </div>
+    <p class="muted small-text">★ marks the best value: highest Net Yield, shortest Payback Period and highest Location Score.</p>
+  </dialog>
 
   <footer class="footer">Map data © OpenStreetMap contributors · Proximity data via Overpass API · Geocoding via Nominatim</footer>
 

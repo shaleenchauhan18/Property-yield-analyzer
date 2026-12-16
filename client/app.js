@@ -1,5 +1,7 @@
 import { initCalculator, formatINR, formatPct } from './calculator.js';
 import { initCharts, updateCharts } from './charts.js';
+import { initSavedProperties } from './properties.js';
+import { escapeHTML } from './utils.js';
 
 const DEFAULT_CENTER = [28.6139, 77.209];
 const DEFAULT_ZOOM = 13;
@@ -19,8 +21,12 @@ const els = {
   resetBtn: document.getElementById('reset-inputs'),
 };
 
-const escapeHTML = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const state = {
+  pin: null,
+  analysis: null,
+  inputs: null,
+  result: null,
+};
 
 const toneFor = (score) => (score >= 60 ? 'good' : score >= 35 ? 'warn' : 'bad');
 const toneColor = { good: '#12965a', warn: '#c98a06', bad: '#d23c3c' };
@@ -43,6 +49,8 @@ let radiusCircle = null;
 let activeRequest = null;
 
 function dropPin(lat, lng) {
+  state.pin = { lat, lng };
+  state.analysis = null;
   const latlng = L.latLng(lat, lng);
   if (marker) marker.setLatLng(latlng);
   else marker = L.marker(latlng).addTo(map);
@@ -109,6 +117,7 @@ async function analyzeLocation(lat, lng) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    state.analysis = data;
     renderScore(data);
   } catch (err) {
     if (err.name === 'AbortError') return;
@@ -195,9 +204,45 @@ function renderMetrics(inputs, r) {
     : `Break-even in <strong>year ${Math.ceil(r.breakEvenYear)}</strong> (≈ ${r.breakEvenYear.toFixed(1)} years with escalation), highlighted on the chart.`;
 }
 
+/* ---------- Saved properties ---------- */
+
+const round = (v, digits = 4) => (Number.isFinite(v) ? Number(v.toFixed(digits)) : null);
+
+function getSnapshot() {
+  const { pin, analysis, inputs, result } = state;
+  if (!pin) return { error: 'Drop a pin on the map before saving.' };
+  if (!inputs?.propertyName) return { error: 'Enter a property name before saving.' };
+  if (!(inputs.area > 0) || !(inputs.price > 0)) return { error: 'Carpet area and purchase price must be greater than zero.' };
+
+  const { propertyName, ...financials } = inputs;
+  return {
+    payload: {
+      propertyName,
+      location: pin,
+      financials,
+      grossYield: round(result.grossYield),
+      netYield: round(result.netYield),
+      paybackPeriod: round(result.paybackYears, 2),
+      locationScore: analysis?.score ?? null,
+      landmarkCounts: analysis?.counts ?? null,
+    },
+  };
+}
+
+function loadProperty(property) {
+  calculator.setValues({ propertyName: property.propertyName, ...property.financials });
+  const { lat, lng } = property.location;
+  map.setView([lat, lng], Math.max(map.getZoom(), 15));
+  dropPin(lat, lng);
+  document.querySelector('.column-finance').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 initCharts();
 const calculator = initCalculator(els.calcForm, (inputs, result) => {
+  state.inputs = inputs;
+  state.result = result;
   renderMetrics(inputs, result);
   updateCharts(result);
 });
 els.resetBtn.addEventListener('click', calculator.reset);
+initSavedProperties({ getSnapshot, onLoad: loadProperty });
