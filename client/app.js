@@ -61,7 +61,7 @@ function dropPin(lat, lng) {
   if (radiusCircle) radiusCircle.setLatLng(latlng);
   else {
     radiusCircle = L.circle(latlng, {
-      radius: 1000, color: '#1f4a3b', weight: 1, dashArray: '4 5', fillColor: '#1f4a3b', fillOpacity: 0.06, interactive: false,
+      radius: 1000, color: '#d5f65c', weight: 1.2, dashArray: '4 6', fillColor: '#d5f65c', fillOpacity: 0.07, interactive: false,
     }).addTo(map);
   }
 
@@ -179,8 +179,15 @@ function inWords(value) {
   return formatINR(value);
 }
 
-const figure = (label, value, unit, sub, primary = false) => `
+const ICONS = {
+  trend: '<svg viewBox="0 0 24 24"><path d="M4 16l5-5 4 4 7-7"/><path d="M15 8h5v5"/></svg>',
+  percent: '<svg viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+};
+
+const figure = (label, value, unit, sub, primary = false, icon = 'trend') => `
   <div class="figure${primary ? ' figure-primary' : ''}">
+    <span class="figure-icon" aria-hidden="true">${ICONS[icon]}</span>
     <span class="figure-label">${label}</span>
     <span class="figure-value">${value}${unit ? `<small>${unit}</small>` : ''}</span>
     <span class="figure-sub">${sub}</span>
@@ -209,8 +216,8 @@ function renderMetrics(inputs, r) {
   els.metrics.innerHTML = `
     <div class="headline">
       ${figure('Net yield', pct(r.netYield), Number.isFinite(r.netYield) ? '%' : '', `${formatINR(r.netAnnualCashFlow)} a year`, true)}
-      ${figure('Gross yield', pct(r.grossYield), Number.isFinite(r.grossYield) ? '%' : '', `${formatINR(r.annualRent)} rent`)}
-      ${figure('Payback', hasPayback ? r.paybackYears.toFixed(1) : 'Never', hasPayback ? 'yrs' : '', 'simple, flat rent')}
+      ${figure('Gross yield', pct(r.grossYield), Number.isFinite(r.grossYield) ? '%' : '', `${formatINR(r.annualRent)} rent`, false, 'percent')}
+      ${figure('Payback', hasPayback ? r.paybackYears.toFixed(1) : 'Never', hasPayback ? 'yrs' : '', 'simple, flat rent', false, 'clock')}
     </div>
     <dl class="ledger">
       ${ledgerRow('Total initial capital', formatINR(r.totalCapital), 'Price plus registration and fit-out')}
@@ -283,3 +290,17 @@ const calculator = initCalculator(els.calcForm, (inputs, result) => {
 els.resetBtn.addEventListener('click', calculator.reset);
 initSavedProperties({ getSnapshot, onLoad: loadProperty });
 initBrief(() => state);
+
+function initNav() {
+  const links = [...document.querySelectorAll('.nav-pills a')];
+  const setActive = (id) => links.forEach((a) => a.classList.toggle('active', a.hash === `#${id}`));
+  const observer = new IntersectionObserver(
+    (entries) => entries.filter((e) => e.isIntersecting).forEach((e) => setActive(e.target.id)),
+    { rootMargin: '-45% 0px -50% 0px' },
+  );
+  for (const link of links) {
+    const section = document.querySelector(link.hash);
+    if (section) observer.observe(section);
+  }
+}
+initNav();

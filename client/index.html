@@ -6,28 +6,32 @@
   <title>Commercial Lease & Property Yield Analyzer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="site-header">
-    <div class="site-header-inner">
-      <a class="wordmark" href="/" aria-label="Yield Analyzer home">
+  <header class="topbar">
+    <nav class="topbar-inner" aria-label="Main">
+      <a class="wordmark" href="/" aria-label="Yield Analyzer home" title="Commercial lease &amp; property yield analysis">
         <span class="wordmark-glyph" aria-hidden="true"></span>
         <span class="wordmark-text">Yield<em>Analyzer</em></span>
       </a>
-      <p class="site-tagline">Commercial lease &amp; property yield analysis</p>
-      <div class="site-meta">
-        <span>Delhi NCR</span>
-        <span class="meta-sep" aria-hidden="true"></span>
-        <span>INR</span>
+      <div class="nav-pills">
+        <a href="#site" class="active">Site</a>
+        <a href="#deal">Deal</a>
+        <a href="#projection">Projection</a>
+        <a href="#portfolio">Portfolio</a>
       </div>
-    </div>
+      <div class="site-meta">
+        <span class="meta-avatar" aria-hidden="true">₹</span>
+        <span>Delhi NCR · INR</span>
+      </div>
+    </nav>
   </header>
 
   <main class="workspace">
-    <section class="row row-site" aria-labelledby="site-title">
+    <section id="site" class="row row-site" aria-labelledby="site-title">
       <article class="panel map-panel">
         <div id="map" role="application" aria-label="Map. Click to drop a pin."></div>
         <form id="search-form" class="map-search" autocomplete="off" role="search">
@@ -58,7 +62,7 @@
       </article>
     </section>
 
-    <section class="row row-deal">
+    <section id="deal" class="row row-deal">
       <article class="panel deal-panel" aria-labelledby="deal-title">
         <header class="panel-head">
           <div>
@@ -140,7 +144,7 @@
       </article>
     </section>
 
-    <section class="row row-projection">
+    <section id="projection" class="row row-projection">
       <article class="panel chart-panel" aria-labelledby="cashflow-title">
         <header class="panel-head">
           <div>
@@ -163,7 +167,7 @@
       </article>
     </section>
 
-    <section class="row row-portfolio">
+    <section id="portfolio" class="row row-portfolio">
       <article class="panel portfolio-panel" aria-labelledby="portfolio-title">
         <header class="panel-head">
           <div>

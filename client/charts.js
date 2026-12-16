@@ -1,25 +1,28 @@
 import { formatINR, formatINRCompact } from './calculator.js';
 
 const COLORS = {
-  accent: '#1f4a3b',
-  accentFill: 'rgba(31, 74, 59, 0.07)',
-  capital: '#15171c',
-  bar: '#d6e2da',
-  barNegative: '#ebcfc8',
-  breakEven: '#a87b3a',
-  net: '#1f4a3b',
-  expenses: '#a87b3a',
-  vacancy: '#d8d3c8',
-  grid: '#eeebe4',
-  ink: '#7b7d84',
-  tooltip: '#15171c',
+  accent: '#d5f65c',
+  accentFill: 'rgba(213, 246, 92, 0.08)',
+  capital: '#4cebdf',
+  bar: 'rgba(255, 255, 255, 0.13)',
+  barBreakEven: '#eceef1',
+  barNegative: 'rgba(255, 125, 110, 0.45)',
+  breakEven: '#4cebdf',
+  net: '#d5f65c',
+  expenses: '#ffc54d',
+  vacancy: '#4cebdf',
+  grid: 'rgba(255, 255, 255, 0.06)',
+  ink: '#8d919a',
+  text: '#f4f5f6',
+  panel: '#17191d',
+  tooltip: '#25282e',
 };
 
 let cashFlowChart;
 let allocationChart;
 
 function applyDefaults() {
-  Chart.defaults.font.family = '"Inter", "Segoe UI", system-ui, sans-serif';
+  Chart.defaults.font.family = '"Outfit", "Inter", "Segoe UI", system-ui, sans-serif';
   Chart.defaults.font.size = 11.5;
   Chart.defaults.color = COLORS.ink;
   Chart.defaults.plugins.legend.labels.usePointStyle = true;
@@ -29,8 +32,10 @@ function applyDefaults() {
   Chart.defaults.plugins.legend.labels.padding = 18;
   Object.assign(Chart.defaults.plugins.tooltip, {
     backgroundColor: COLORS.tooltip,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
     padding: 12,
-    cornerRadius: 8,
+    cornerRadius: 12,
     titleFont: { weight: '600' },
     bodySpacing: 5,
     boxPadding: 5,
@@ -78,8 +83,9 @@ export function initCharts() {
           label: 'Annual net cash flow',
           data: [],
           backgroundColor: [],
-          borderRadius: 3,
-          barPercentage: 0.55,
+          borderRadius: 99,
+          borderSkipped: false,
+          barPercentage: 0.62,
           order: 3,
         },
       ],
@@ -111,8 +117,10 @@ export function initCharts() {
       datasets: [{
         data: [0, 0, 0],
         backgroundColor: [COLORS.net, COLORS.expenses, COLORS.vacancy],
-        borderColor: '#fffefb',
-        borderWidth: 3,
+        borderColor: COLORS.panel,
+        borderWidth: 4,
+        borderRadius: 8,
+        spacing: 2,
         hoverOffset: 4,
       }],
     },
@@ -153,12 +161,12 @@ const centreLabel = {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#15171c';
-    ctx.font = '400 34px "Instrument Serif", Georgia, serif';
+    ctx.fillStyle = COLORS.text;
+    ctx.font = '500 34px "Outfit", system-ui, sans-serif';
     ctx.fillText(`${Math.round((net / total) * 100)}%`, arc.x, arc.y - 6);
     ctx.fillStyle = COLORS.ink;
-    ctx.font = '600 10px "Inter", system-ui, sans-serif';
-    ctx.fillText('KEPT AS PROFIT', arc.x, arc.y + 20);
+    ctx.font = '500 11px "Outfit", system-ui, sans-serif';
+    ctx.fillText('kept as profit', arc.x, arc.y + 20);
     ctx.restore();
   },
 };
@@ -172,11 +180,14 @@ export function updateCharts(result) {
   cashFlowChart.data.labels = result.projection.map((p) => `Y${p.year}`);
   cumulative.data = result.projection.map((p) => p.cumulative);
   cumulative.pointRadius = result.projection.map((_, i) => (i === breakEvenIndex ? 6 : 0));
-  cumulative.pointBackgroundColor = result.projection.map((_, i) => (i === breakEvenIndex ? '#fff' : COLORS.accent));
+  cumulative.pointBackgroundColor = result.projection.map((_, i) => (i === breakEvenIndex ? COLORS.panel : COLORS.accent));
   cumulative.pointBorderColor = result.projection.map((_, i) => (i === breakEvenIndex ? COLORS.breakEven : COLORS.accent));
   capital.data = result.projection.map(() => result.totalCapital);
   annual.data = result.projection.map((p) => p.netCashFlow);
-  annual.backgroundColor = result.projection.map((p) => (p.netCashFlow >= 0 ? COLORS.bar : COLORS.barNegative));
+  annual.backgroundColor = result.projection.map((p, i) => {
+    if (p.netCashFlow < 0) return COLORS.barNegative;
+    return i === breakEvenIndex ? COLORS.barBreakEven : COLORS.bar;
+  });
   cashFlowChart.update();
 
   const { netProfit, expenses, vacancyLoss, gross } = result.monthly;
