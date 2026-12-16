@@ -15,6 +15,7 @@ function toDTO(doc) {
     financials: { ...doc.financials },
     locationScore: doc.locationScore ?? null,
     landmarkCounts: doc.landmarkCounts ? { ...doc.landmarkCounts } : null,
+    area: doc.area ? { locality: doc.area.locality ?? null, district: doc.area.district ?? null, category: doc.area.category ?? null } : null,
     grossYield: doc.grossYield ?? null,
     netYield: doc.netYield ?? null,
     paybackPeriod: doc.paybackPeriod ?? null,

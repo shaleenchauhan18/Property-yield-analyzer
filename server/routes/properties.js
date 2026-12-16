@@ -15,10 +15,14 @@ const FINANCIAL_RULES = {
   loanRate: { min: 0, max: 100 },
   ltv: { min: 0, max: 100 },
   tenure: { min: 0, max: 50 },
+  marketRate: { min: 0 },
   priceAdj: { min: -100, max: 100 },
 };
 
 const LANDMARK_KEYS = ['highways', 'transit', 'banking', 'retail'];
+const CIRCLE_CATEGORIES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+const optionalText = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const optionalNumber = (v) => (v === null || v === undefined ? null : isNum(v) ? v : NaN);
@@ -73,6 +77,15 @@ function validateProperty(body) {
     }
   }
 
+  let area = null;
+  if (src.area) {
+    const category = src.area.category ?? null;
+    if (category !== null && !CIRCLE_CATEGORIES.includes(category)) errors.push('area.category must be one of A to H or null');
+    else {
+      area = { locality: optionalText(src.area.locality, 120), district: optionalText(src.area.district, 60), category };
+    }
+  }
+
   const clientId =
     typeof src.clientId === 'string' && src.clientId && src.clientId.length <= 64 ? src.clientId : crypto.randomUUID();
 
@@ -84,6 +97,7 @@ function validateProperty(body) {
       location: { type: 'Point', coordinates: [lng, lat] },
       financials,
       landmarkCounts,
+      area,
       ...metrics,
     },
   };

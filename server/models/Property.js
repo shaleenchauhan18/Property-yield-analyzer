@@ -30,6 +30,7 @@ const financialsSchema = new Schema(
     loanRate: { type: Number, default: 0, min: 0, max: 100 },
     ltv: { type: Number, default: 0, min: 0, max: 100 },
     tenure: { type: Number, default: 0, min: 0, max: 50 },
+    marketRate: { type: Number, default: 0, min: 0 },
     priceAdj: { type: Number, default: 0, min: -100, max: 100 },
   },
   { _id: false },
@@ -45,6 +46,15 @@ const landmarkCountsSchema = new Schema(
   { _id: false },
 );
 
+const areaSchema = new Schema(
+  {
+    locality: { type: String, default: null, maxlength: 120 },
+    district: { type: String, default: null, maxlength: 60 },
+    category: { type: String, enum: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', null], default: null },
+  },
+  { _id: false },
+);
+
 const propertySchema = new Schema(
   {
     clientId: { type: String, index: { unique: true, sparse: true } },
@@ -53,6 +63,7 @@ const propertySchema = new Schema(
     financials: { type: financialsSchema, required: true },
     locationScore: { type: Number, min: 0, max: 100, default: null },
     landmarkCounts: { type: landmarkCountsSchema, default: null },
+    area: { type: areaSchema, default: null },
     grossYield: { type: Number, default: null },
     netYield: { type: Number, default: null },
     paybackPeriod: { type: Number, default: null },

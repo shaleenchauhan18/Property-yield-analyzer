@@ -3,6 +3,9 @@ import { initBrief } from './brief.js';
 import { initCharts, updateCharts } from './charts.js';
 import { initSavedProperties } from './properties.js';
 import { escapeHTML } from './utils.js';
+import {
+  CIRCLE_SOURCE, agriculturalRates, circleRates, compareToBenchmarks, describeLocality, inWordsINR, lookupLocality,
+} from './areaPrices.js';
 
 const DEFAULT_CENTER = [28.6139, 77.209];
 const DEFAULT_ZOOM = 13;
@@ -23,6 +26,12 @@ const els = {
   financing: document.getElementById('financing-body'),
   dscrStatus: document.getElementById('dscr-status'),
   loanNote: document.getElementById('loan-note'),
+  areaStatus: document.getElementById('area-status'),
+  areaLocality: document.getElementById('area-locality'),
+  areaRates: document.getElementById('area-rates'),
+  areaNote: document.getElementById('area-note'),
+  categorySelect: document.getElementById('circle-category'),
+  benchmark: document.getElementById('benchmark-body'),
 };
 
 const state = {
@@ -30,6 +39,10 @@ const state = {
   analysis: null,
   inputs: null,
   result: null,
+  area: null,
+  areaLoading: false,
+  areaError: null,
+  categoryOverride: '',
 };
 
 const toneFor = (score) => (score >= 60 ? 'good' : score >= 35 ? 'warn' : 'bad');
@@ -68,7 +81,7 @@ let marker = null;
 let radiusCircle = null;
 let activeRequest = null;
 
-function dropPin(lat, lng) {
+function dropPin(lat, lng, keepCategory = false) {
   state.pin = { lat, lng };
   state.analysis = null;
   const latlng = L.latLng(lat, lng);
@@ -84,6 +97,7 @@ function dropPin(lat, lng) {
 
   els.coords.innerHTML = `<strong>${lat.toFixed(5)}° N, ${lng.toFixed(5)}° E</strong> · 1 km analysis radius`;
   analyzeLocation(lat, lng);
+  lookupArea(lat, lng, keepCategory);
 }
 
 map.on('click', (e) => dropPin(e.latlng.lat, e.latlng.lng));
@@ -187,6 +201,125 @@ function renderScore(data) {
   marker?.bindPopup(`<div class="popup-score">${data.score}<span class="popup-label"> / 100</span></div><div class="popup-label">${escapeHTML(data.rating)} accessibility</div>`).openPopup();
 }
 
+/* ---------- Area prices ---------- */
+
+let areaRequest = null;
+
+async function lookupArea(lat, lng, keepCategory) {
+  areaRequest?.abort();
+  const controller = new AbortController();
+  areaRequest = controller;
+  if (!keepCategory) state.categoryOverride = '';
+  state.area = null;
+  state.areaError = null;
+  state.areaLoading = true;
+  renderArea();
+  try {
+    const area = await lookupLocality(lat, lng, controller.signal);
+    if (controller.signal.aborted) return;
+    state.area = area;
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    state.areaError = 'Could not look up the locality for this pin. Pick its circle category manually.';
+  }
+  state.areaLoading = false;
+  renderArea();
+}
+
+const activeCategory = () => state.categoryOverride || state.area?.detectedCategory || '';
+
+function setAreaStatus(text, tone = '') {
+  els.areaStatus.textContent = text;
+  els.areaStatus.className = `status ${tone}`.trim();
+}
+
+function renderArea() {
+  const { area } = state;
+  const category = activeCategory();
+  els.categorySelect.value = state.categoryOverride;
+  const autoOption = els.categorySelect.options[0];
+  autoOption.textContent = area?.detectedCategory ? `Auto-detect (${area.detectedCategory})` : 'Auto-detect';
+
+  if (state.areaLoading) {
+    setAreaStatus('Looking up', 'busy');
+    els.areaLocality.textContent = 'Finding the locality…';
+  } else if (!state.pin) {
+    setAreaStatus('Awaiting pin');
+    els.areaLocality.textContent = 'Drop a pin on the map';
+  } else if (area && !area.inDelhi) {
+    setAreaStatus('Outside Delhi', 'warn');
+  } else if (category) {
+    setAreaStatus(`Category ${category}${state.categoryOverride ? ' · manual' : ''}`, 'good');
+  } else {
+    setAreaStatus('Pick a category', 'warn');
+  }
+  if (area) els.areaLocality.innerHTML = describeLocality(area);
+  else if (state.areaError) els.areaLocality.textContent = 'Locality unavailable';
+
+  const rates = area?.inDelhi !== false ? circleRates(category) : null;
+  const agri = agriculturalRates(area?.district);
+  const tile = (label, value, unit, sub, icon) => figure(label, value, unit, sub, false, icon);
+
+  els.areaRates.innerHTML = `
+    ${tile('Residential land', rates ? formatINR(rates.residential) : '—', rates ? '/sq ft' : '', rates ? `${inWordsINR(rates.residential * 10.7639)} per sq m` : 'needs a category', 'home')}
+    ${tile('Commercial land', rates ? formatINR(rates.commercial) : '—', rates ? '/sq ft' : '', rates ? '3× the residential rate' : 'needs a category', 'shop')}
+    ${tile('Agricultural land', area?.inDelhi === false ? '—' : inWordsINR(agri.notified), area?.inDelhi === false ? '' : '/acre', agri.proposed ? `${inWordsINR(agri.proposed)} proposed in 2023` : 'notified rate since 2008', 'leaf')}`;
+
+  const notes = [];
+  if (state.areaError) notes.push(escapeHTML(state.areaError));
+  if (area && !area.inDelhi) {
+    notes.push(`Circle rates are built in for Delhi only, and this pin is in ${escapeHTML(area.state || 'another state')}. Enter a market rate to benchmark the price.`);
+  } else if (area && !area.detectedCategory && !state.categoryOverride) {
+    notes.push(`${escapeHTML(area.locality)} is not on the built-in colony list. Choose its category from the <a href="https://revenue.delhi.gov.in/" target="_blank" rel="noopener">official circle rate list</a>.`);
+  }
+  notes.push(`Circle rates are the government's minimum value for stamp duty, usually well below market prices. Source: ${CIRCLE_SOURCE}; a revision is pending.`);
+  els.areaNote.innerHTML = notes.join(' ');
+
+  renderBenchmark();
+}
+
+function renderBenchmark() {
+  if (!state.result || !state.inputs) return;
+  const price = state.result.pricePerSqFt;
+  const market = state.inputs.marketRate;
+  const rates = state.area?.inDelhi !== false ? circleRates(activeCategory()) : null;
+  const circle = rates?.commercial ?? 0;
+
+  const rows = [
+    { key: 'you', label: 'Your purchase price', value: price },
+    { key: 'market', label: 'Market rate you entered', value: market },
+    { key: 'circle', label: 'Commercial circle rate (land)', value: circle },
+  ];
+  const max = Math.max(...rows.map((row) => row.value || 0), 1);
+  const bars = rows.map((row) => `
+    <div class="bench-row bench-${row.key}">
+      <div class="bench-top"><span>${row.label}</span><strong>${row.value > 0 ? `${formatINR(row.value)} <small>/ sq ft</small>` : '—'}</strong></div>
+      <div class="bar"><i style="width:${row.value > 0 ? Math.max((row.value / max) * 100, 2) : 0}%"></i></div>
+    </div>`).join('');
+
+  const { vsCircle, vsMarket } = compareToBenchmarks(price, { circleCommercial: circle, market });
+  const phrase = (pct, what) => `<strong>${Math.abs(pct).toFixed(0)}% ${pct >= 0 ? 'above' : 'below'}</strong> ${what}`;
+  const parts = [];
+  if (vsMarket !== null) parts.push(phrase(vsMarket, 'the market rate you entered'));
+  if (vsCircle !== null) parts.push(phrase(vsCircle, 'the commercial circle rate'));
+
+  let summary;
+  if (!parts.length) summary = 'Enter a market rate, or pin a Delhi site with a circle category, to see how your price compares.';
+  else {
+    summary = `Your price of ${formatINR(price)} per sq ft is ${parts.join(' and ')}.`;
+    if (vsMarket !== null && vsMarket > 10) summary += ' You may be overpaying against the market; there is room to negotiate.';
+    else if (vsMarket !== null && vsMarket < -10) summary += ' That is a discount to the market; check why before you buy.';
+    if (vsCircle !== null && vsCircle < 0) summary += ' Circle land rates are per sq ft of plot; a unit in a multi-storey building owns only a share of its plot, so a floor price below this figure is normal.';
+  }
+
+  els.benchmark.innerHTML = `${bars}<p class="chart-note bench-summary">${summary}</p>`;
+}
+
+els.categorySelect.addEventListener('change', () => {
+  state.categoryOverride = els.categorySelect.value;
+  renderArea();
+});
+
 /* ---------- Financial dashboard ---------- */
 
 function inWords(value) {
@@ -201,6 +334,9 @@ const ICONS = {
   percent: '<svg viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
   bank: '<svg viewBox="0 0 24 24"><path d="M4 10h16L12 4z"/><path d="M6 10v7M10 10v7M14 10v7M18 10v7M4 20h16"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/></svg>',
+  shop: '<svg viewBox="0 0 24 24"><path d="M4 9h16l-1.5-5h-13z"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg>',
+  leaf: '<svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 14-14 0 9-6 14-14 14z"/><path d="M5 19 13 11"/></svg>',
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
 };
 
@@ -319,11 +455,17 @@ function getSnapshot() {
   if (!(inputs.area > 0) || !(inputs.price > 0)) return { error: 'Carpet area and purchase price must be greater than zero.' };
 
   const { propertyName, ...financials } = inputs;
+  const category = activeCategory();
   return {
     payload: {
       propertyName,
       location: pin,
       financials,
+      area: state.area || category ? {
+        locality: state.area?.locality ?? null,
+        district: state.area?.district ?? null,
+        category: category || null,
+      } : null,
       grossYield: round(result.grossYield),
       netYield: round(result.netYield),
       paybackPeriod: round(result.paybackYears, 2),
@@ -334,10 +476,11 @@ function getSnapshot() {
 }
 
 function loadProperty(property) {
-  calculator.setValues({ ltv: 0, tenure: 15, propertyName: property.propertyName, ...property.financials });
+  calculator.setValues({ ltv: 0, tenure: 15, marketRate: '', propertyName: property.propertyName, ...property.financials });
   const { lat, lng } = property.location;
   map.setView([lat, lng], Math.max(map.getZoom(), 15));
-  dropPin(lat, lng);
+  state.categoryOverride = property.area?.category || '';
+  dropPin(lat, lng, true);
   document.querySelector('.row-site')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -347,6 +490,7 @@ const calculator = initCalculator(els.calcForm, (inputs, result) => {
   state.result = result;
   renderMetrics(inputs, result);
   renderFinancing(inputs, result);
+  renderBenchmark();
   updateCharts(result);
 });
 els.resetBtn.addEventListener('click', calculator.reset);
@@ -366,3 +510,4 @@ function initNav() {
   }
 }
 initNav();
+renderArea();

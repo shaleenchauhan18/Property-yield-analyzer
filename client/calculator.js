@@ -1,7 +1,7 @@
 export const PROJECTION_YEARS = 10;
 
 const NUMERIC_FIELDS = [
-  'area', 'price', 'setupCost', 'rent', 'expenses', 'loanRate', 'ltv', 'tenure', 'vacancy', 'escalation', 'priceAdj',
+  'area', 'price', 'setupCost', 'rent', 'expenses', 'loanRate', 'ltv', 'tenure', 'marketRate', 'vacancy', 'escalation', 'priceAdj',
 ];
 
 const inrFull = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });

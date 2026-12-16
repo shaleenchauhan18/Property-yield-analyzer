@@ -1,6 +1,7 @@
 import { computeYield, formatINR, formatPct } from './calculator.js';
 import { loadProperties, saveProperty, deleteProperty } from './storage.js';
 import { escapeHTML } from './utils.js';
+import { circleRates } from './areaPrices.js';
 
 const MAX_COMPARE = 3;
 
@@ -13,6 +14,10 @@ const STORAGE_LABELS = {
 const effectivePrice = (p) => p.financials.price * (1 + (p.financials.priceAdj || 0) / 100);
 const formatYears = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} yrs` : 'Never');
 const formatScore = (v) => (Number.isFinite(v) ? `${Math.round(v)} / 100` : 'Not scored');
+const pricePerSqFt = (p) => effectivePrice(p) / p.financials.area;
+const premium = (p, base) => (base > 0 ? ((pricePerSqFt(p) - base) / base) * 100 : NaN);
+const circleOf = (p) => circleRates(p.area?.category)?.commercial ?? 0;
+const signedPct = (v) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(0)}%` : '—');
 const loanOf = (p) => computeYield({ ltv: 0, tenure: 0, ...p.financials }).loan;
 const withLoan = (fn, fallback = 'No loan') => (p) => {
   const loan = loanOf(p);
@@ -31,6 +36,10 @@ const COMPARE_ROWS = [
   { label: 'Net yield', value: (p) => p.netYield, best: 'max', render: (p) => formatPct(p.netYield) },
   { label: 'Payback period', value: (p) => p.paybackPeriod, best: 'min', render: (p) => formatYears(p.paybackPeriod) },
   { label: 'Location score', value: (p) => p.locationScore, best: 'max', render: (p) => formatScore(p.locationScore) },
+  { label: 'Circle category', render: (p) => (p.area?.category ? `${p.area.category}${p.area.locality ? ` · ${p.area.locality}` : ''}` : '—') },
+  { label: 'Market rate', render: (p) => (p.financials.marketRate > 0 ? `${formatINR(p.financials.marketRate)} / sq ft` : 'Not entered') },
+  { label: 'Price vs market rate', value: (p) => premium(p, p.financials.marketRate), best: 'min', render: (p) => signedPct(premium(p, p.financials.marketRate)) },
+  { label: 'Price vs circle rate', render: (p) => signedPct(premium(p, circleOf(p))) },
   { label: 'Loan · tenure', render: withLoan((l, p) => `${l.ltv}% · ${l.tenure} yrs at ${p.financials.loanRate}%`, 'All cash') },
   { label: 'Monthly EMI', render: withLoan((l) => formatINR(l.emi), '₹0') },
   { label: 'Cash-on-cash return', value: (p) => loanOf(p).cashOnCash, best: 'max', render: (p) => formatPct(loanOf(p).cashOnCash) },

@@ -1,5 +1,6 @@
 import { dealVerdict, formatINR, formatPct } from './calculator.js';
 import { escapeHTML } from './utils.js';
+import { circleRates, compareToBenchmarks } from './areaPrices.js';
 
 const formatYears = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} years` : 'Not recovered');
 const formatDate = (d) =>
@@ -74,6 +75,26 @@ function financingSection(inputs, r) {
   </section>`;
 }
 
+function areaSection(inputs, r, category, area) {
+  const rates = circleRates(category);
+  const market = inputs.marketRate > 0 ? inputs.marketRate : 0;
+  if (!rates && !market) return '';
+  const { vsCircle, vsMarket } = compareToBenchmarks(r.pricePerSqFt, { circleCommercial: rates?.commercial ?? 0, market });
+  const signed = (v) => (v === null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(0)}%`);
+  const rows = [
+    ['Circle category', rates ? `${category}${area?.locality ? ` · ${escapeHTML(area.locality)}` : ''}` : 'Not set'],
+    ['Commercial circle rate', rates ? `${formatINR(rates.commercial)} / sq ft` : '—'],
+    ['Market rate (entered)', market ? `${formatINR(market)} / sq ft` : 'Not entered'],
+    ['Price vs circle · market', `${signed(vsCircle)} · ${signed(vsMarket)}`],
+  ];
+  return `<section class="brief-section">
+    <h3>Area Prices</h3>
+    <table class="brief-table compact kv"><tbody>${rows
+      .map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`)
+      .join('')}</tbody></table>
+  </section>`;
+}
+
 function assumptionsSection(inputs, r) {
   const rows = [
     ['Carpet area', `${inputs.area.toLocaleString('en-IN')} sq. ft.`],
@@ -128,7 +149,8 @@ function cashFlowSection(r) {
   </section>`;
 }
 
-export function renderBrief({ pin, analysis, inputs, result }) {
+export function renderBrief({ pin, analysis, inputs, result, area = null, categoryOverride = '' }) {
+  const category = categoryOverride || area?.detectedCategory || '';
   const verdict = dealVerdict(result);
   const name = inputs.propertyName || 'Untitled Property';
   return `
@@ -146,11 +168,14 @@ export function renderBrief({ pin, analysis, inputs, result }) {
         ${locationSection(pin, analysis)}
         ${financingSection(inputs, result)}
       </div>
-      ${assumptionsSection(inputs, result)}
+      <div>
+        ${assumptionsSection(inputs, result)}
+        ${areaSection(inputs, result, category, area)}
+      </div>
     </div>
     ${cashFlowSection(result)}
     <footer class="brief-footer">
-      Indicative analysis only, not investment advice. Landmark counts from OpenStreetMap contributors via the Overpass API; loan figures assume a fixed rate with equal monthly instalments; figures exclude income tax and capital appreciation.
+      Indicative analysis only, not investment advice. Landmark counts from OpenStreetMap contributors via the Overpass API; circle rates from the Delhi Revenue Department (2014 notification), a legal minimum rather than market value; loan figures assume a fixed rate with equal monthly instalments; figures exclude income tax and capital appreciation.
     </footer>`;
 }
 
