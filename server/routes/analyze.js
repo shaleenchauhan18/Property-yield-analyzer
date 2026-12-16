@@ -1,5 +1,6 @@
 const express = require('express');
 const TTLCache = require('../utils/cache');
+const { rateLimit } = require('../utils/rateLimit');
 
 const router = express.Router();
 
@@ -28,19 +29,22 @@ const cache = new TTLCache({
 });
 
 const FACTORS = [
-  { key: 'highways', label: 'Major roads', weight: 25, saturation: 10 },
-  { key: 'transit', label: 'Metro & rail stations', weight: 30, saturation: 2 },
-  { key: 'banking', label: 'Banks & ATMs', weight: 15, saturation: 8 },
-  { key: 'retail', label: 'Retail & food outlets', weight: 30, saturation: 60 },
+  { key: 'highways', label: 'Major roads', weight: 25, saturation: 30, maxPoints: 120 },
+  { key: 'transit', label: 'Metro & rail stations', weight: 30, saturation: 2, maxPoints: 40 },
+  { key: 'banking', label: 'Banks & ATMs', weight: 15, saturation: 8, maxPoints: 120 },
+  { key: 'retail', label: 'Retail & food outlets', weight: 30, saturation: 60, maxPoints: 250 },
 ];
 
 function buildQuery(lat, lng) {
   const around = `(around:${RADIUS_M},${lat},${lng})`;
-  return `[out:json][timeout:${Math.ceil(OVERPASS_TIMEOUT_MS / 1000) - 5}];
-way["highway"~"^(motorway|trunk|primary)(_link)?$"]${around};out count;
-nwr["railway"~"^(station|halt)$"]${around};out count;
-nwr["amenity"~"^(bank|atm)$"]${around};out count;
-(nwr["shop"]${around};nwr["amenity"~"^(restaurant|cafe)$"]${around};);out count;`;
+  const sets = [
+    `way["highway"~"^(motorway|trunk|primary|secondary)(_link)?$"]${around};`,
+    `nwr["railway"~"^(station|halt)$"]${around};`,
+    `nwr["amenity"~"^(bank|atm)$"]${around};`,
+    `(nwr["shop"]${around};nwr["amenity"~"^(restaurant|cafe)$"]${around};);`,
+  ];
+  const body = sets.map((set, i) => `${set}out count;out tags center ${FACTORS[i].maxPoints};`).join('\n');
+  return `[out:json][timeout:${Math.ceil(OVERPASS_TIMEOUT_MS / 1000) - 5}];\n${body}`;
 }
 
 function endpointOrder() {
@@ -116,14 +120,38 @@ async function queryOverpass(query) {
   throw new Error(`All Overpass servers failed: ${failures.join('; ')}`);
 }
 
-function parseCounts(data) {
-  const totals = (data?.elements || [])
-    .filter((el) => el.type === 'count')
-    .map((el) => Number.parseInt(el.tags?.total, 10) || 0);
+const KIND_TAGS = ['highway', 'railway', 'amenity', 'shop'];
+
+function toPoint(el) {
+  const lat = el.lat ?? el.center?.lat;
+  const lng = el.lon ?? el.center?.lon;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const tags = el.tags || {};
+  const kindTag = KIND_TAGS.find((t) => tags[t]);
+  const kind = kindTag ? `${tags[kindTag]}`.replace(/_/g, ' ') : '';
+  const name = tags.name || tags.ref || '';
+  return [Number(lat.toFixed(6)), Number(lng.toFixed(6)), name.slice(0, 60), kind.slice(0, 30)];
+}
+
+function parseResult(data) {
+  const totals = [];
+  const points = [];
+  for (const el of data?.elements || []) {
+    if (el.type === 'count') {
+      totals.push(Number.parseInt(el.tags?.total, 10) || 0);
+      points.push([]);
+    } else if (points.length) {
+      const point = toPoint(el);
+      if (point) points[points.length - 1].push(point);
+    }
+  }
   if (totals.length !== FACTORS.length) {
     throw new Error('Unexpected Overpass response shape');
   }
-  return Object.fromEntries(FACTORS.map((f, i) => [f.key, totals[i]]));
+  return {
+    counts: Object.fromEntries(FACTORS.map((f, i) => [f.key, totals[i]])),
+    points: Object.fromEntries(FACTORS.map((f, i) => [f.key, points[i]])),
+  };
 }
 
 function scoreLocation(counts) {
@@ -152,7 +180,11 @@ function parseCoordinates(body) {
   return valid ? { lat, lng } : null;
 }
 
-router.post('/location', async (req, res) => {
+router.post('/location', rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: Number(process.env.ANALYZE_LIMIT ?? 60),
+  message: 'Too many location analyses from your connection.',
+}), async (req, res) => {
   const coords = parseCoordinates(req.body);
   if (!coords) {
     return res.status(400).json({ error: 'Body must include numeric lat (-90..90) and lng (-180..180).' });
@@ -163,12 +195,13 @@ router.post('/location', async (req, res) => {
   if (cached) return res.json({ ...cached, cached: true });
 
   try {
-    const counts = parseCounts(await queryOverpass(buildQuery(coords.lat, coords.lng)));
+    const { counts, points } = parseResult(await queryOverpass(buildQuery(coords.lat, coords.lng)));
     const result = {
       location: coords,
       cacheKey: key,
       radiusMeters: RADIUS_M,
       counts,
+      points,
       ...scoreLocation(counts),
       fetchedAt: new Date().toISOString(),
     };

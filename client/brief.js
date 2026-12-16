@@ -1,5 +1,5 @@
 import { dealVerdict, formatINR, formatPct } from './calculator.js';
-import { escapeHTML } from './utils.js';
+import { displayName, escapeHTML } from './utils.js';
 import { circleRates, compareToBenchmarks } from './areaPrices.js';
 
 const formatYears = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} years` : 'Not recovered');
@@ -41,7 +41,7 @@ function metricsSection(inputs, r) {
     ['Net Rental Yield', formatPct(r.netYield)],
     ['Payback Period', formatYears(r.paybackYears)],
     ['Break-even Year',r.breakEvenYear == null ? 'Beyond 10 years' : `Year ${Math.ceil(r.breakEvenYear)}`],
-    ['Spread vs Loan Rate', `${r.yieldSpread >= 0 ? '+' : ''}${formatPct(r.yieldSpread)}`],
+    [`IRR, Sale in Year ${r.exit.exitYear}`, formatPct(r.exit.irr ?? NaN)],
     ['10-Year Cumulative Cash', formatINR(r.tenYearCashFlow)],
   ];
   return `<section class="brief-section">
@@ -82,13 +82,29 @@ function areaSection(inputs, r, category, area) {
   const { vsCircle, vsMarket } = compareToBenchmarks(r.pricePerSqFt, { circleCommercial: rates?.commercial ?? 0, market });
   const signed = (v) => (v === null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(0)}%`);
   const rows = [
-    ['Circle category', rates ? `${category}${area?.locality ? ` · ${escapeHTML(area.locality)}` : ''}` : 'Not set'],
-    ['Commercial circle rate', rates ? `${formatINR(rates.commercial)} / sq ft` : '—'],
+    [rates ? `Circle rate, category ${category}` : 'Circle rate', rates ? `${formatINR(rates.commercial)} / sq ft commercial` : 'Category not set'],
     ['Market rate (entered)', market ? `${formatINR(market)} / sq ft` : 'Not entered'],
     ['Price vs circle · market', `${signed(vsCircle)} · ${signed(vsMarket)}`],
   ];
   return `<section class="brief-section">
     <h3>Area Prices</h3>
+    <table class="brief-table compact kv"><tbody>${rows
+      .map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`)
+      .join('')}</tbody></table>
+  </section>`;
+}
+
+function exitSection(r) {
+  const x = r.exit;
+  const rows = [
+    ['Price growth · sell after', `${x.appreciation}% a year · ${x.exitYear} year${x.exitYear === 1 ? '' : 's'}`],
+    [x.marketBased ? 'Sale value (market base)' : 'Sale value', `${formatINR(x.saleValue)} less ${x.sellingCostPct}% costs`],
+    ['Cash from sale', `${formatINR(x.netSaleProceeds)}${r.loan.active ? ' after loan' : ''}`],
+    ['Total profit · multiple', `${formatINR(x.totalProfit)} · ${Number.isFinite(x.equityMultiple) ? x.equityMultiple.toFixed(2) : '—'}×`],
+    ['IRR on your cash', `${formatPct(x.irr ?? NaN)}${r.loan.active ? ` (${formatPct(x.unleveredIrr ?? NaN)} without loan)` : ''}`],
+  ];
+  return `<section class="brief-section">
+    <h3>Exit &amp; Total Return</h3>
     <table class="brief-table compact kv"><tbody>${rows
       .map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`)
       .join('')}</tbody></table>
@@ -143,16 +159,16 @@ function cashFlowSection(r) {
     </table>
     <p class="brief-muted">${
       breakEvenRow > 0
-        ? `Shaded row marks the break-even year, when cumulative net cash flow first exceeds the ${formatINR(r.totalCapital)} invested.`
+        ? `Shaded row: break-even year, when cumulative net cash first passes the ${formatINR(r.totalCapital)} invested.`
         : `Cumulative net cash flow does not recover the ${formatINR(r.totalCapital)} invested within 10 years.`
-    } Rent escalates annually at the stated rate; maintenance and tax are held flat.</p>
+    } Maintenance and tax are held flat.</p>
   </section>`;
 }
 
 export function renderBrief({ pin, analysis, inputs, result, area = null, categoryOverride = '' }) {
   const category = categoryOverride || area?.detectedCategory || '';
   const verdict = dealVerdict(result);
-  const name = inputs.propertyName || 'Untitled Property';
+  const name = displayName(inputs.propertyName, 'Untitled Property');
   return `
     <header class="brief-header">
       <div>
@@ -167,15 +183,16 @@ export function renderBrief({ pin, analysis, inputs, result, area = null, catego
       <div>
         ${locationSection(pin, analysis)}
         ${financingSection(inputs, result)}
+        ${areaSection(inputs, result, category, area)}
       </div>
       <div>
         ${assumptionsSection(inputs, result)}
-        ${areaSection(inputs, result, category, area)}
+        ${exitSection(result)}
       </div>
     </div>
     ${cashFlowSection(result)}
     <footer class="brief-footer">
-      Indicative analysis only, not investment advice. Landmark counts from OpenStreetMap contributors via the Overpass API; circle rates from the Delhi Revenue Department (2014 notification), a legal minimum rather than market value; loan figures assume a fixed rate with equal monthly instalments; figures exclude income tax and capital appreciation.
+      Indicative analysis only, not investment advice. Sources: OpenStreetMap via Overpass (landmarks); Delhi Revenue Department 2014 circle rates (a legal minimum, not market value). Loans assume a fixed rate; sale value assumes the stated price growth; income tax is excluded.
     </footer>`;
 }
 
@@ -211,6 +228,9 @@ export function initBrief(getState) {
   openBtn.addEventListener('click', open);
   closeBtn.addEventListener('click', close);
   printBtn.addEventListener('click', () => window.print());
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
   overlay.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') close();
   });
@@ -221,7 +241,7 @@ export function initBrief(getState) {
       overlay.hidden = false;
       openedForPrint = true;
     }
-    const name = getState().inputs?.propertyName || 'Property';
+    const name = displayName(getState().inputs?.propertyName, 'Property');
     document.title = `${name} - Investment Brief`;
   });
 

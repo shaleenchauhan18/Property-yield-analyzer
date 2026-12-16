@@ -6,15 +6,24 @@
   <title>Commercial Lease & Property Yield Analyzer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="stylesheet" href="style.css" />
+  <script>
+    (() => {
+      let pref = 'auto';
+      try { pref = localStorage.getItem('pya.theme') || 'auto'; } catch {}
+      const light = matchMedia('(prefers-color-scheme: light)').matches;
+      document.documentElement.dataset.theme = pref === 'auto' ? (light ? 'light' : 'dark') : pref;
+      document.documentElement.dataset.themePref = pref;
+    })();
+  </script>
 </head>
 <body>
   <header class="topbar">
     <nav class="topbar-inner" aria-label="Main">
       <a class="wordmark" href="/" aria-label="Yield Analyzer home" title="Commercial lease &amp; property yield analysis">
-        <span class="wordmark-glyph" aria-hidden="true"></span>
+        <span class="wordmark-glyph" aria-hidden="true"><i></i></span>
         <span class="wordmark-text">Yield<em>Analyzer</em></span>
       </a>
       <div class="nav-pills">
@@ -22,12 +31,30 @@
         <a href="#area">Area</a>
         <a href="#deal">Deal</a>
         <a href="#financing">Financing</a>
+        <a href="#exit">Exit</a>
         <a href="#projection">Projection</a>
         <a href="#portfolio">Portfolio</a>
       </div>
-      <div class="site-meta">
-        <span class="meta-avatar" aria-hidden="true">₹</span>
-        <span>Delhi NCR · INR</span>
+      <div class="topbar-actions">
+        <span class="site-meta">Delhi NCR · INR</span>
+        <div class="theme-switch" role="radiogroup" aria-label="Colour theme">
+          <button type="button" role="radio" data-theme-option="light" aria-checked="false" title="Light">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3 6 14M14 6l1.3-1.3"/></svg>
+            <span class="sr-only">Light</span>
+          </button>
+          <button type="button" role="radio" data-theme-option="dark" aria-checked="false" title="Dark">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.8 12.6A6.3 6.3 0 0 1 7.4 4.2a6.3 6.3 0 1 0 8.4 8.4Z"/></svg>
+            <span class="sr-only">Dark</span>
+          </button>
+          <button type="button" role="radio" data-theme-option="auto" aria-checked="false" title="Auto (match system)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="9.5" rx="1.6"/><path d="M7.5 16.5h5M10 13.5v3"/></svg>
+            <span class="sr-only">Auto</span>
+          </button>
+        </div>
+        <button type="button" class="ask-ai" id="assistant-toggle" aria-expanded="false" aria-controls="assistant" title="Ask the AI assistant (press /)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8 11.5 7a2 2 0 0 0 1.5 1.5l4.2 1.5-4.2 1.5a2 2 0 0 0-1.5 1.5L10 17.2 8.5 13a2 2 0 0 0-1.5-1.5L2.8 10 7 8.5A2 2 0 0 0 8.5 7Z"/></svg>
+          <span>Ask AI</span>
+        </button>
       </div>
     </nav>
   </header>
@@ -196,9 +223,22 @@
           <span class="status" id="deal-verdict">—</span>
         </header>
         <div id="metrics" class="metrics"></div>
+        <div class="ask-card">
+          <p class="ask-card-title">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8 11.5 7a2 2 0 0 0 1.5 1.5l4.2 1.5-4.2 1.5a2 2 0 0 0-1.5 1.5L10 17.2 8.5 13a2 2 0 0 0-1.5-1.5L2.8 10 7 8.5A2 2 0 0 0 8.5 7Z"/></svg>
+            Ask the assistant about this deal
+          </p>
+          <div class="ask-chips">
+            <button type="button" class="ask-chip" data-ask="Is this a good deal at the current price? Give me the main reasons.">Is this a good deal?</button>
+            <button type="button" class="ask-chip" data-ask="What monthly rent would give me a 7% net yield, keeping everything else the same?">Rent for a 7% yield</button>
+            <button type="button" class="ask-chip" data-ask="What purchase price should I negotiate down to for a 6.5% net yield?">Price to negotiate</button>
+            <button type="button" class="ask-chip" data-ask="What are the biggest risks in this deal, and what should I check before buying?">Key risks</button>
+          </div>
+        </div>
         <div class="actions">
           <button type="button" class="btn btn-ink" id="save-property">Save property</button>
           <button type="button" class="btn btn-line" id="export-brief">Export investment brief</button>
+          <button type="button" class="btn btn-line" id="share-link">Copy share link</button>
           <span class="save-status" id="save-status" role="status"></span>
         </div>
       </article>
@@ -225,6 +265,47 @@
         </header>
         <div class="chart-wrap tall"><canvas id="loan-chart" aria-label="Yearly net rent split between loan EMI and cash to the owner"></canvas></div>
         <p class="chart-note" id="loan-note"></p>
+      </article>
+    </section>
+
+    <section id="exit" class="row row-exit">
+      <article class="panel exit-panel" aria-labelledby="exit-title">
+        <header class="panel-head">
+          <div>
+            <p class="eyebrow">Exit</p>
+            <h2 id="exit-title">Sale assumptions</h2>
+          </div>
+        </header>
+        <div class="stress exit-sliders">
+          <div class="slider">
+            <div class="slider-label"><span>Property price growth per year</span><output id="appreciation-out">5%</output></div>
+            <input form="calc-form" name="appreciation" type="range" min="0" max="15" step="0.5" value="5" />
+            <div class="slider-scale"><span>0%</span><span>15%</span></div>
+          </div>
+          <div class="slider">
+            <div class="slider-label"><span>Sell after</span><output id="exitYear-out">10 years</output></div>
+            <input form="calc-form" name="exitYear" type="range" min="1" max="10" step="1" value="10" />
+            <div class="slider-scale"><span>1 year</span><span>10 years</span></div>
+          </div>
+          <div class="slider">
+            <div class="slider-label"><span>Selling costs (brokerage, legal)</span><output id="sellingCost-out">2%</output></div>
+            <input form="calc-form" name="sellingCost" type="range" min="0" max="6" step="0.5" value="2" />
+            <div class="slider-scale"><span>0%</span><span>6%</span></div>
+          </div>
+        </div>
+        <p class="chart-note" id="exit-base"></p>
+      </article>
+
+      <article class="panel total-return-panel" aria-labelledby="return-title">
+        <header class="panel-head">
+          <div>
+            <p class="eyebrow">Total return</p>
+            <h2 id="return-title">Rent plus sale</h2>
+          </div>
+          <span class="status" id="irr-status">—</span>
+        </header>
+        <div id="exit-body" class="metrics"></div>
+        <p class="chart-note" id="exit-note"></p>
       </article>
     </section>
 
@@ -275,7 +356,10 @@
         <p class="eyebrow">Comparison</p>
         <h2 id="compare-title">Side by side</h2>
       </div>
-      <button type="button" class="btn btn-quiet btn-sm" data-close aria-label="Close comparison">Close</button>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ink btn-sm" id="compare-csv">Download CSV</button>
+        <button type="button" class="btn btn-quiet btn-sm" data-close aria-label="Close comparison">Close</button>
+      </div>
     </header>
     <div class="table-scroll">
       <table class="compare-table" id="compare-table"></table>
@@ -285,14 +369,44 @@
 
   <div id="brief-overlay" class="brief-overlay" role="dialog" aria-modal="true" aria-label="Investment brief preview" hidden>
     <div class="brief-toolbar">
-      <span>Choose <strong>Save as PDF</strong> as the printer destination.</span>
-      <div class="brief-toolbar-actions">
-        <button type="button" class="btn btn-light btn-sm" id="brief-print">Print / Save PDF</button>
-        <button type="button" class="btn btn-ghost-light btn-sm" id="brief-close">Close</button>
-      </div>
+      <button type="button" class="btn btn-line btn-sm brief-back" id="brief-close" title="Back to dashboard (Esc)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+        Back to dashboard
+      </button>
+      <span class="brief-hint">Choose <strong>Save as PDF</strong> as the printer destination.</span>
+      <button type="button" class="btn btn-ink btn-sm" id="brief-print">Print / Save PDF</button>
     </div>
     <article id="brief" class="brief"></article>
   </div>
+
+  <div id="assistant-scrim" class="assistant-scrim" aria-hidden="true"></div>
+  <aside id="assistant" class="assistant" aria-label="AI deal assistant" aria-hidden="true">
+    <header class="assistant-head">
+      <div>
+        <p class="eyebrow">AI assistant</p>
+        <h2 class="assistant-title">Deal assistant</h2>
+      </div>
+      <div class="assistant-head-actions">
+        <button type="button" class="icon-btn" id="assistant-clear" title="New conversation" aria-label="New conversation">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10a5.5 5.5 0 1 0 1.7-4M4.5 3.5V6.6h3.1"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="assistant-close" title="Close (Esc)" aria-label="Close assistant">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></svg>
+        </button>
+      </div>
+    </header>
+    <div id="assistant-log" class="assistant-log" aria-live="polite"></div>
+    <form id="assistant-form" class="assistant-form" autocomplete="off">
+      <div class="assistant-compose">
+        <textarea id="assistant-input" rows="1" placeholder="Ask about this deal…" aria-label="Your question" maxlength="4000"></textarea>
+        <button type="submit" id="assistant-send" class="send-btn" aria-label="Send question" title="Send">
+          <svg class="icon-send" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/></svg>
+          <svg class="icon-stop" viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5"/></svg>
+        </button>
+      </div>
+      <p class="assistant-foot">Powered by Claude. Answers can be wrong; this is not investment advice.</p>
+    </form>
+  </aside>
 
   <footer class="site-footer">
     <span>Satellite imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors</span>

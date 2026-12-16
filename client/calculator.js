@@ -1,8 +1,10 @@
 export const PROJECTION_YEARS = 10;
 
 const NUMERIC_FIELDS = [
-  'area', 'price', 'setupCost', 'rent', 'expenses', 'loanRate', 'ltv', 'tenure', 'marketRate', 'vacancy', 'escalation', 'priceAdj',
+  'area', 'price', 'setupCost', 'rent', 'expenses', 'loanRate', 'ltv', 'tenure', 'marketRate', 'appreciation', 'exitYear', 'sellingCost', 'vacancy', 'escalation', 'priceAdj',
 ];
+
+export const EXIT_DEFAULTS = { appreciation: 5, exitYear: 10, sellingCost: 2 };
 
 const inrFull = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const inrCompact = new Intl.NumberFormat('en-IN', {
@@ -32,6 +34,67 @@ export function monthlyInstalment(principal, annualRate, years) {
   if (r === 0) return principal / n;
   const growth = (1 + r) ** n;
   return (principal * r * growth) / (growth - 1);
+}
+
+export function irr(flows) {
+  const npv = (rate) => flows.reduce((sum, flow, t) => sum + flow / (1 + rate) ** t, 0);
+  let lo = -0.99;
+  let hi = 10;
+  let fLo = npv(lo);
+  if (!Number.isFinite(fLo) || fLo * npv(hi) > 0) return null;
+  for (let i = 0; i < 200; i += 1) {
+    const mid = (lo + hi) / 2;
+    const fMid = npv(mid);
+    if (Math.abs(fMid) < 1e-6 || hi - lo < 1e-9) return mid * 100;
+    if (fLo * fMid < 0) hi = mid;
+    else {
+      lo = mid;
+      fLo = fMid;
+    }
+  }
+  return ((lo + hi) / 2) * 100;
+}
+
+function computeExit(inputs, { price, totalCapital, projection, equity }) {
+  const pick = (key) => (Number.isFinite(inputs[key]) ? inputs[key] : EXIT_DEFAULTS[key]);
+  const exitYear = Math.min(PROJECTION_YEARS, Math.max(1, Math.round(pick('exitYear') || EXIT_DEFAULTS.exitYear)));
+  const growth = pick('appreciation') / 100;
+  const sellingRate = Math.min(pick('sellingCost'), 100) / 100;
+  const marketBased = inputs.marketRate > 0 && inputs.area > 0;
+  const baseValue = marketBased ? inputs.marketRate * inputs.area : price;
+
+  const saleValue = baseValue * (1 + growth) ** exitYear;
+  const sellingCosts = saleValue * sellingRate;
+  const held = projection.slice(0, exitYear);
+  const loanPayoff = held[held.length - 1].loanBalance;
+  const netSaleProceeds = saleValue - sellingCosts - loanPayoff;
+  const rentCash = held.reduce((sum, row) => sum + row.leveredCashFlow, 0);
+  const unleveredRent = held.reduce((sum, row) => sum + row.netCashFlow, 0);
+
+  const equityFlows = [-equity, ...held.map((row) => row.leveredCashFlow)];
+  equityFlows[exitYear] += netSaleProceeds;
+  const assetFlows = [-totalCapital, ...held.map((row) => row.netCashFlow)];
+  assetFlows[exitYear] += saleValue - sellingCosts;
+
+  const totalProfit = equityFlows.reduce((sum, flow) => sum + flow, 0);
+  return {
+    exitYear,
+    appreciation: growth * 100,
+    sellingCostPct: sellingRate * 100,
+    marketBased,
+    baseValue,
+    saleValue,
+    sellingCosts,
+    loanPayoff,
+    netSaleProceeds,
+    rentCash,
+    capitalGain: saleValue - sellingCosts - totalCapital,
+    totalProfit,
+    equityMultiple: equity > 0 ? (totalProfit + equity) / equity : NaN,
+    irr: equity > 0 ? irr(equityFlows) : null,
+    unleveredIrr: totalCapital > 0 ? irr(assetFlows) : null,
+    unleveredProfit: unleveredRent + saleValue - sellingCosts - totalCapital,
+  };
 }
 
 function balanceAfter(principal, annualRate, emi, months) {
@@ -120,7 +183,10 @@ export function computeYield(inputs) {
     tenYearCashFlow: leveredCumulative,
   };
 
+  const exit = computeExit(inputs, { price, totalCapital, projection, equity });
+
   return {
+    exit,
     price,
     totalCapital,
     annualRent,

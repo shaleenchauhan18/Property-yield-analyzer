@@ -1,6 +1,6 @@
-import { computeYield, formatINR, formatPct } from './calculator.js';
+import { EXIT_DEFAULTS, computeYield, formatINR, formatPct } from './calculator.js';
 import { loadProperties, saveProperty, deleteProperty } from './storage.js';
-import { escapeHTML } from './utils.js';
+import { displayName, escapeHTML } from './utils.js';
 import { circleRates } from './areaPrices.js';
 
 const MAX_COMPARE = 3;
@@ -18,7 +18,10 @@ const pricePerSqFt = (p) => effectivePrice(p) / p.financials.area;
 const premium = (p, base) => (base > 0 ? ((pricePerSqFt(p) - base) / base) * 100 : NaN);
 const circleOf = (p) => circleRates(p.area?.category)?.commercial ?? 0;
 const signedPct = (v) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(0)}%` : '—');
-const loanOf = (p) => computeYield({ ltv: 0, tenure: 0, ...p.financials }).loan;
+const resultOf = (p) => computeYield({ ltv: 0, tenure: 0, ...EXIT_DEFAULTS, ...p.financials });
+const loanOf = (p) => resultOf(p).loan;
+const exitOf = (p) => resultOf(p).exit;
+const compactINR = (v) => (Math.abs(v) >= 1e7 ? `${v < 0 ? '−' : ''}₹${(Math.abs(v) / 1e7).toFixed(2)} crore` : `${v < 0 ? '−' : ''}₹${(Math.abs(v) / 1e5).toFixed(2)} lakh`);
 const withLoan = (fn, fallback = 'No loan') => (p) => {
   const loan = loanOf(p);
   return loan.active ? fn(loan, p) : fallback;
@@ -44,6 +47,11 @@ const COMPARE_ROWS = [
   { label: 'Monthly EMI', render: withLoan((l) => formatINR(l.emi), '₹0') },
   { label: 'Cash-on-cash return', value: (p) => loanOf(p).cashOnCash, best: 'max', render: (p) => formatPct(loanOf(p).cashOnCash) },
   { label: 'DSCR', value: (p) => loanOf(p).dscr ?? NaN, best: 'max', render: withLoan((l) => `${l.dscr.toFixed(2)}×`) },
+  { label: 'Growth · sell after', render: (p) => { const x = exitOf(p); return `${x.appreciation}% a year · ${x.exitYear} yrs`; } },
+  { label: 'Sale value', render: (p) => compactINR(exitOf(p).saleValue) },
+  { label: 'Total profit', value: (p) => exitOf(p).totalProfit, best: 'max', render: (p) => compactINR(exitOf(p).totalProfit) },
+  { label: 'IRR on your cash', value: (p) => exitOf(p).irr ?? NaN, best: 'max', render: (p) => formatPct(exitOf(p).irr ?? NaN) },
+  { label: 'Money multiple', value: (p) => exitOf(p).equityMultiple, best: 'max', render: (p) => `${exitOf(p).equityMultiple.toFixed(2)}×` },
   {
     label: 'Roads · transit · banks · retail',
     render: (p) => {
@@ -71,6 +79,7 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
     compareBtn: document.getElementById('compare-btn'),
     dialog: document.getElementById('compare-dialog'),
     table: document.getElementById('compare-table'),
+    csvBtn: document.getElementById('compare-csv'),
   };
 
   let properties = [];
@@ -99,10 +108,10 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
           const checked = selected.has(p.id);
           return `
           <li class="saved-item${checked ? ' selected' : ''}" data-id="${escapeHTML(p.id)}">
-            <input type="checkbox" aria-label="Select ${escapeHTML(p.propertyName)} for comparison"
+            <input type="checkbox" aria-label="Select ${escapeHTML(displayName(p.propertyName))} for comparison"
               ${checked ? 'checked' : ''} ${!checked && full ? 'disabled' : ''} />
             <div class="saved-main">
-              <div class="saved-name">${escapeHTML(p.propertyName)}${p.pendingSync ? '<span class="tag">Not synced</span>' : ''}</div>
+              <div class="saved-name">${escapeHTML(displayName(p.propertyName))}${p.pendingSync ? '<span class="tag">Not synced</span>' : ''}</div>
               <div class="saved-sub">${p.location.lat.toFixed(4)}° N, ${p.location.lng.toFixed(4)}° E · saved ${new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>
             </div>
             <div class="saved-stats">
@@ -112,7 +121,7 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
             </div>
             <div class="saved-actions">
               <button type="button" class="btn btn-quiet btn-sm" data-action="load">Load</button>
-              <button type="button" class="btn btn-quiet btn-sm danger" data-action="delete" aria-label="Delete ${escapeHTML(p.propertyName)}">Delete</button>
+              <button type="button" class="btn btn-quiet btn-sm danger" data-action="delete" aria-label="Delete ${escapeHTML(displayName(p.propertyName))}">Delete</button>
             </div>
           </li>`;
         })
@@ -125,7 +134,7 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
 
   function renderComparison() {
     const chosen = properties.filter((p) => selected.has(p.id));
-    const head = chosen.map((p) => `<th scope="col">${escapeHTML(p.propertyName)}</th>`).join('');
+    const head = chosen.map((p) => `<th scope="col">${escapeHTML(displayName(p.propertyName))}</th>`).join('');
     const body = COMPARE_ROWS.map((row) => {
       const best = bestIndexes(chosen, row);
       const cells = chosen
@@ -154,17 +163,17 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
 
     if (button.dataset.action === 'load') {
       onLoad(property);
-      flash(`Loaded “${property.propertyName}”.`);
+      flash(`Loaded “${displayName(property.propertyName)}”.`);
       return;
     }
 
-    if (!window.confirm(`Delete “${property.propertyName}”? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete “${displayName(property.propertyName)}”? This cannot be undone.`)) return;
     button.disabled = true;
     try {
       await deleteProperty(property);
       properties = properties.filter((p) => p.id !== property.id);
       renderList();
-      flash(`Deleted “${property.propertyName}”.`);
+      flash(`Deleted “${displayName(property.propertyName)}”.`);
     } catch (err) {
       button.disabled = false;
       flash(`Delete failed: ${err.message}`, 'bad');
@@ -183,7 +192,7 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
       properties = [property, ...properties.filter((p) => p.id !== property.id)];
       setStorage(storage);
       renderList();
-      flash(storage === 'offline' ? 'Saved in this browser; will sync when the server is reachable.' : `Saved “${property.propertyName}”.`, 'good');
+      flash(storage === 'offline' ? 'Saved in this browser; will sync when the server is reachable.' : `Saved “${displayName(property.propertyName)}”.`, 'good');
     } catch (err) {
       flash(`Save failed: ${err.message}`, 'bad');
     } finally {
@@ -194,6 +203,34 @@ export function initSavedProperties({ getSnapshot, onLoad }) {
   els.compareBtn.addEventListener('click', () => {
     renderComparison();
     els.dialog.showModal();
+  });
+
+  els.csvBtn.addEventListener('click', () => {
+    const chosen = properties.filter((p) => selected.has(p.id));
+    const cell = (v) => {
+      const text = String(v ?? '').replace(/\u2212/g, '-');
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const lines = [
+      ['Metric', ...chosen.map((p) => displayName(p.propertyName))],
+      ...COMPARE_ROWS.map((row) => {
+        const best = bestIndexes(chosen, row);
+        return [row.label, ...chosen.map((p, i) => `${row.render(p)}${best.has(i) ? ' (best)' : ''}`)];
+      }),
+      [],
+      ['Exported', new Date().toLocaleString('en-IN')],
+      ['Note', 'Indicative analysis only, not investment advice. (best) marks the strongest value in each highlighted row.'],
+    ];
+    const csv = '\ufeff' + lines.map((line) => line.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), {
+      href: url,
+      download: `property-comparison-${new Date().toISOString().slice(0, 10)}.csv`,
+    });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
   els.dialog.addEventListener('click', (e) => {

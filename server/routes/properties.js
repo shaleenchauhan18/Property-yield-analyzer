@@ -16,6 +16,9 @@ const FINANCIAL_RULES = {
   ltv: { min: 0, max: 100 },
   tenure: { min: 0, max: 50 },
   marketRate: { min: 0 },
+  appreciation: { min: -50, max: 100, fallback: 5 },
+  exitYear: { min: 0, max: 50, fallback: 10 },
+  sellingCost: { min: 0, max: 100, fallback: 2 },
   priceAdj: { min: -100, max: 100 },
 };
 
@@ -46,7 +49,7 @@ function validateProperty(body) {
     const raw = src.financials?.[key];
     if (raw === undefined || raw === null) {
       if (rule.required) errors.push(`financials.${key} is required`);
-      else financials[key] = 0;
+      else financials[key] = rule.fallback ?? 0;
       continue;
     }
     if (!isNum(raw) || raw < rule.min || (rule.max !== undefined && raw > rule.max)) {

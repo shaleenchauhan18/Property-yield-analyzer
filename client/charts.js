@@ -1,30 +1,40 @@
 import { formatINR, formatINRCompact } from './calculator.js';
 
-const COLORS = {
-  accent: '#d5f65c',
-  accentFill: 'rgba(213, 246, 92, 0.08)',
-  capital: '#4cebdf',
-  bar: 'rgba(255, 255, 255, 0.13)',
-  barBreakEven: '#eceef1',
-  barNegative: 'rgba(255, 125, 110, 0.45)',
-  breakEven: '#4cebdf',
-  net: '#d5f65c',
-  expenses: '#ffc54d',
-  vacancy: '#4cebdf',
-  grid: 'rgba(255, 255, 255, 0.06)',
-  ink: '#8d919a',
-  text: '#f4f5f6',
-  panel: '#17191d',
-  tooltip: '#25282e',
+const COLORS = {};
+
+const TOKENS = {
+  accent: '--chart-accent',
+  accentFill: '--chart-accent-fill',
+  net: '--chart-net',
+  bar: '--chart-bar',
+  barBreakEven: '--chart-bar-strong',
+  barNegative: '--chart-negative',
+  grid: '--chart-grid',
+  capital: '--cyan',
+  breakEven: '--cyan',
+  vacancy: '--cyan',
+  expenses: '--amber',
+  ink: '--muted',
+  text: '--text',
+  panel: '--panel',
+  tooltip: '--panel-raised',
+  tooltipText: '--text',
+  tooltipBorder: '--line-strong',
 };
+
+function readPalette() {
+  const style = getComputedStyle(document.documentElement);
+  for (const [key, token] of Object.entries(TOKENS)) COLORS[key] = style.getPropertyValue(token).trim();
+}
 
 let cashFlowChart;
 let allocationChart;
 let loanChart;
 
 function applyDefaults() {
-  Chart.defaults.font.family = '"Outfit", "Inter", "Segoe UI", system-ui, sans-serif';
-  Chart.defaults.font.size = 11.5;
+  readPalette();
+  Chart.defaults.font.family = '"Inter", "Segoe UI", system-ui, sans-serif';
+  Chart.defaults.font.size = 11;
   Chart.defaults.color = COLORS.ink;
   Chart.defaults.plugins.legend.labels.usePointStyle = true;
   Chart.defaults.plugins.legend.labels.pointStyle = 'circle';
@@ -33,10 +43,12 @@ function applyDefaults() {
   Chart.defaults.plugins.legend.labels.padding = 18;
   Object.assign(Chart.defaults.plugins.tooltip, {
     backgroundColor: COLORS.tooltip,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    titleColor: COLORS.tooltipText,
+    bodyColor: COLORS.tooltipText,
+    borderColor: COLORS.tooltipBorder,
     borderWidth: 1,
     padding: 12,
-    cornerRadius: 12,
+    cornerRadius: 7,
     titleFont: { weight: '600' },
     bodySpacing: 5,
     boxPadding: 5,
@@ -84,9 +96,8 @@ export function initCharts() {
           label: 'Annual net cash flow',
           data: [],
           backgroundColor: [],
-          borderRadius: 99,
-          borderSkipped: false,
-          barPercentage: 0.62,
+          borderRadius: 2,
+          barPercentage: 0.55,
           order: 3,
         },
       ],
@@ -119,9 +130,9 @@ export function initCharts() {
         data: [0, 0, 0],
         backgroundColor: [COLORS.net, COLORS.expenses, COLORS.vacancy],
         borderColor: COLORS.panel,
-        borderWidth: 4,
-        borderRadius: 8,
-        spacing: 2,
+        borderWidth: 3,
+        borderRadius: 2,
+        spacing: 0,
         hoverOffset: 4,
       }],
     },
@@ -150,8 +161,8 @@ export function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'Loan EMI', data: [], backgroundColor: COLORS.expenses, borderRadius: 6, borderSkipped: false, barPercentage: 0.6 },
-        { label: 'Cash to you', data: [], backgroundColor: [], borderRadius: 6, borderSkipped: false, barPercentage: 0.6 },
+        { label: 'Loan EMI', data: [], backgroundColor: COLORS.expenses, borderRadius: 2, barPercentage: 0.55 },
+        { label: 'Cash to you', data: [], backgroundColor: [], borderRadius: 2, barPercentage: 0.55 },
       ],
     },
     options: {
@@ -175,6 +186,9 @@ export function initCharts() {
     },
   });
 
+  [cashFlowChart, allocationChart, loanChart].forEach(themeChart);
+  window.addEventListener('themechange', refreshChartTheme);
+
   document.fonts?.ready.then(() => {
     cashFlowChart.update();
     allocationChart.update();
@@ -194,17 +208,52 @@ const centreLabel = {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = COLORS.text;
-    ctx.font = '500 34px "Outfit", system-ui, sans-serif';
+    ctx.font = '600 30px "Inter", system-ui, sans-serif';
     ctx.fillText(`${Math.round((net / total) * 100)}%`, arc.x, arc.y - 6);
     ctx.fillStyle = COLORS.ink;
-    ctx.font = '500 11px "Outfit", system-ui, sans-serif';
+    ctx.font = '400 11px "Inter", system-ui, sans-serif';
     ctx.fillText('kept as profit', arc.x, arc.y + 20);
     ctx.restore();
   },
 };
 
+let lastResult = null;
+
+function themeChart(chart) {
+  const { options } = chart;
+  for (const axis of Object.values(options.scales || {})) {
+    axis.ticks.color = COLORS.ink;
+    if (axis.grid?.display !== false) axis.grid.color = COLORS.grid;
+    if (axis.border) axis.border.color = COLORS.grid;
+  }
+  options.plugins.legend.labels.color = COLORS.ink;
+  Object.assign(options.plugins.tooltip, {
+    backgroundColor: COLORS.tooltip,
+    titleColor: COLORS.tooltipText,
+    bodyColor: COLORS.tooltipText,
+    borderColor: COLORS.tooltipBorder,
+  });
+}
+
+export function refreshChartTheme() {
+  if (!cashFlowChart) return;
+  applyDefaults();
+  const [cumulative, capital] = cashFlowChart.data.datasets;
+  cumulative.borderColor = COLORS.accent;
+  cumulative.backgroundColor = COLORS.accentFill;
+  capital.borderColor = COLORS.capital;
+  const [slices] = allocationChart.data.datasets;
+  slices.backgroundColor = [COLORS.net, COLORS.expenses, COLORS.vacancy];
+  slices.borderColor = COLORS.panel;
+  loanChart.data.datasets[0].backgroundColor = COLORS.expenses;
+  [cashFlowChart, allocationChart, loanChart].forEach(themeChart);
+  if (lastResult) updateCharts(lastResult);
+  else [cashFlowChart, allocationChart, loanChart].forEach((c) => c.update('none'));
+}
+
 export function updateCharts(result) {
   if (!cashFlowChart || !allocationChart) return;
+  lastResult = result;
 
   const breakEvenIndex = result.breakEvenYear == null ? -1 : Math.ceil(result.breakEvenYear) - 1;
   const [cumulative, capital, annual] = cashFlowChart.data.datasets;

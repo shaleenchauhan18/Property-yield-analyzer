@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: property-yield-analyzer
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ASSISTANT_HOURLY_LIMIT
+        value: "20"
+      - key: ASSISTANT_DAILY_LIMIT
+        value: "200"

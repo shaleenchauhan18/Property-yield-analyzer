@@ -1,6 +1,6 @@
 # Commercial Lease & Property Yield Analyzer
 
-A full-stack web app that helps business owners and investors judge a commercial property in one place. It scores how accessible a site is, using live OpenStreetMap data, and models the rental yield, payback and 10-year cash flow of the deal, with sliders to stress-test the assumptions.
+A full-stack web app that helps business owners and investors judge a commercial property in one place. It scores how accessible a site is, using live OpenStreetMap data, benchmarks the price against Delhi's government circle rates, and models the rental yield, loan EMI, 10-year cash flow and total return on sale, with sliders to stress-test every assumption.
 
 ![Dashboard overview](docs/screenshots/dashboard.png)
 <!-- Screenshot placeholder: add docs/screenshots/dashboard.png -->
@@ -15,10 +15,12 @@ A full-stack web app that helps business owners and investors judge a commercial
 - [System architecture](#system-architecture)
 - [Geospatial engine and Overpass caching](#geospatial-engine-and-overpass-caching)
 - [Financial model and formulas](#financial-model-and-formulas)
+- [AI deal assistant](#ai-deal-assistant)
 - [Persistence and offline fallback](#persistence-and-offline-fallback)
 - [API reference](#api-reference)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
+- [Deploying to Render (free)](#deploying-to-render-free)
 - [Project structure](#project-structure)
 - [Screenshots](#screenshots)
 - [Limitations and roadmap](#limitations-and-roadmap)
@@ -38,19 +40,25 @@ The two answers usually live in different tools: a map in one tab and a spreadsh
 
 | Area | What it does |
 |---|---|
-| **Interactive map** | Leaflet map centred on New Delhi, with place search (Nominatim), click-to-drop-pin and a 1 km analysis radius. |
-| **Location Accessibility Score** | A weighted 0–100 score from nearby major roads, metro/rail stations, banks/ATMs and retail/food outlets, with a per-factor breakdown and raw counts. |
+| **Interactive map** | Leaflet map centred on New Delhi with Esri satellite imagery (or a muted street map), place search (Nominatim), click-to-drop-pin and a 1 km analysis radius. |
+| **Location Accessibility Score** | A weighted 0–100 score from nearby major roads, metro/rail stations, banks/ATMs and retail/food outlets, with a per-factor breakdown. Each landmark is plotted on the map as a colour-coded dot with its name on hover. |
+| **Area prices** | Reverse-geocodes the pin to a Delhi locality and circle-rate category (A–H) and shows the government minimum value for residential and commercial land per sq. ft. and agricultural land per acre. The user can override the category and enter a market rate seen on listing sites; the app compares the purchase price with both. |
 | **Yield calculator** | Live gross and net yield, payback period, price and rent per sq. ft., spread against the loan rate, and a deal verdict. |
-| **Stress testing** | Sliders for vacancy (0–25%), annual rent escalation (0–15%) and purchase price (−20% to +20%). Every figure updates instantly. |
-| **Charts** | A 10-year cumulative cash flow vs capital invested chart with the break-even year marked, and a doughnut of monthly rent allocation. |
+| **Loan and EMI** | Loan amount (% of price) and tenure drive the monthly EMI, cash after EMI, cash-on-cash return, DSCR, total interest and outstanding balance, with a yearly EMI vs owner-cash chart. |
+| **Exit and total return** | Yearly price growth, holding period and selling costs give a sale value, cash from sale after paying off the loan, total profit, money multiple and IRR, with and without the loan. |
+| **Stress testing** | Sliders for vacancy, rent escalation, purchase price, price growth, holding period and selling costs. Every figure updates instantly. |
+| **Charts** | 10-year cumulative cash flow vs capital invested with the break-even year marked, monthly rent allocation, and the yearly loan split. |
 | **Saved properties** | Save, reload and delete properties. MongoDB is used when configured; otherwise in-memory storage mirrored to the browser's `localStorage`. |
-| **Comparison** | Compare up to 3 saved properties side by side. The best net yield, shortest payback and highest location score are highlighted. |
+| **Comparison** | Compare up to 3 saved properties side by side across yield, location, area prices, loan and exit figures, with the best value in each key row highlighted. **Download CSV** exports the table for Excel. |
+| **Shareable link** | **Copy share link** encodes the pin, circle category and every input in the URL, so anyone opening it sees the same deal. |
+| **AI deal assistant** | An **Ask AI** drawer (or press `/`) answers questions about the deal on screen, such as "what rent gives a 7% yield?" or "which saved property is strongest?". It sends Claude a compact summary of the pin, inputs, results, loan, exit and saved properties, and streams the answer back. Quick questions also sit in the Returns panel. |
+| **Light, dark and auto themes** | A switch in the top bar picks light, dark or auto (follows the system setting). The choice is remembered, and the charts and map restyle to match. |
 | **Investment brief** | A print-optimised one-page A4 summary that saves to PDF through the browser's print dialog. See the [sample brief](docs/sample-investment-brief.pdf). |
 
 ## Tech stack
 
 - **Frontend:** vanilla HTML5, CSS3 (responsive two-column grid, `@media print`), vanilla JavaScript ES modules, [Leaflet.js](https://leafletjs.com/) 1.9 and [Chart.js](https://www.chartjs.org/) 4 from CDNs. There is no build step.
-- **Backend:** Node.js 18+ (native `fetch`), Express 5, Mongoose 9, `dotenv`, `cors`.
+- **Backend:** Node.js 20+ (native `fetch`), Express 5, Mongoose 9, `dotenv`, `cors`, and the official Anthropic SDK (`@anthropic-ai/sdk`) for the assistant.
 - **Data sources:** the [OpenStreetMap Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) for proximity counts and [Nominatim](https://nominatim.org/) for place search. Both are free and need no API key.
 
 ## System architecture
@@ -103,17 +111,19 @@ flowchart LR
 
 ### The query
 
-Each analysis makes **one** Overpass request with four `out count` statements. Overpass returns only counts, not geometry, which keeps responses tiny:
+Each analysis makes **one** Overpass request. For each factor it asks for the full count, then for the centre point and tags of a capped sample (80 road segments, 40 stations, 120 banks, 250 shops) to plot on the map. Responses stay around 5–10 KB:
 
 ```text
 [out:json][timeout:25];
-way["highway"~"^(motorway|trunk|primary)(_link)?$"](around:1000,LAT,LNG);out count;
-nwr["railway"~"^(station|halt)$"](around:1000,LAT,LNG);out count;
-nwr["amenity"~"^(bank|atm)$"](around:1000,LAT,LNG);out count;
-(nwr["shop"](around:1000,LAT,LNG);nwr["amenity"~"^(restaurant|cafe)$"](around:1000,LAT,LNG););out count;
+way["highway"~"^(motorway|trunk|primary|secondary)(_link)?$"](around:1000,LAT,LNG);out count;out tags center 120;
+nwr["railway"~"^(station|halt)$"](around:1000,LAT,LNG);out count;out tags center 40;
+nwr["amenity"~"^(bank|atm)$"](around:1000,LAT,LNG);out count;out tags center 120;
+(nwr["shop"](around:1000,LAT,LNG);nwr["amenity"~"^(restaurant|cafe)$"](around:1000,LAT,LNG););out count;out tags center 250;
 ```
 
-> **Note:** `motorway` is included alongside `trunk|primary` because India's national highways (such as NH48 through Delhi) are mostly tagged `highway=motorway` in OpenStreetMap. Without it, sites right next to them scored 0 for road access.
+The score always uses the full counts; the sample is only for display. Samples are taken in ID order rather than map-tile order so the dots spread across the whole circle.
+
+> **Note:** the road filter goes beyond `trunk|primary` on purpose. India's national highways (such as NH48 through Delhi) are mostly tagged `highway=motorway`, and inner-city commercial arteries such as the Connaught Place circles are tagged `highway=secondary`. With only `trunk|primary`, Connaught Place scored 0 for roads; it now counts 118 segments. Because `secondary` raises counts everywhere, full marks need 30 segments rather than 10 (Noida outskirts: 6 segments, 5 of 25 points).
 
 ### Scoring
 
@@ -123,7 +133,7 @@ Each factor scores linearly up to a **saturation** count, beyond which more land
 |---|---:|---:|
 | Metro / rail stations | 30 | 2 stations |
 | Retail and food outlets | 30 | 60 outlets |
-| Major roads (motorway / trunk / primary) | 25 | 10 road segments |
+| Major roads (motorway / trunk / primary / secondary) | 25 | 30 road segments |
 | Banks / ATMs | 15 | 8 |
 
 ```text
@@ -209,16 +219,56 @@ Break-even year               = first n where Cumulativeₙ ≥ C
 
 The **simple payback** (`C / NCF`) assumes flat rent. The **break-even year** on the chart and the brief includes escalation, so it is usually earlier. Both are shown on purpose.
 
+**Loan and EMI:** with loan share *ltv*, tenure *T* years and rate *i*:
+
+```text
+Loan amount               L   = P′ × ltv
+Monthly rate, instalments r   = i / 1200,  N = 12 × T
+EMI                           = L × r × (1 + r)^N / ((1 + r)^N − 1)     (L / N when i = 0)
+Annual debt service       DS  = 12 × EMI   (0 after the final instalment)
+Owner's cash in           Q   = C − L
+Cash-on-cash return (%)       = (NCF − DS) / Q × 100
+DSCR                          = NCF / DS     (lenders usually want ≥ 1.25×)
+```
+
+**Exit and IRR:** with price growth *a*, sale after *H* years (1–10) and selling costs *s*:
+
+```text
+Starting value            V₀  = market rate × A   if a market rate is entered, else P′
+Sale value                S   = V₀ × (1 + a)^H
+Cash from sale                = S × (1 − s) − loan balance after year H
+Owner cash flows              = [−Q, (NCFₙ − DSₙ) for n = 1…H, + cash from sale in year H]
+IRR                           = rate where the NPV of those flows is 0 (bisection)
+Money multiple                = (total profit + Q) / Q
+```
+
+An all-cash IRR is also computed from `[−C, NCFₙ…, + S × (1 − s)]`, so the effect of the loan is visible.
+
+**Area prices:** Delhi's 2014 circle-rate table gives a residential land rate per sq. m for categories A–H (₹7,74,000 for A down to ₹23,280 for H). Commercial land uses a 3× land-use factor. Rates are converted at 10.7639 sq. ft. per sq. m. Agricultural land shows the notified ₹53 lakh per acre, plus the district rates proposed in 2023.
+
 **Deal verdict:**
 
 | Condition | Verdict |
 |---|---|
 | NCF ≤ 0 | Negative cash flow |
+| Loan active and DSCR < 1 | EMI exceeds rent income |
 | Net yield ≥ loan rate | Positive leverage: borrowing to buy adds to returns |
 | Net yield ≥ 3.5% | Yield below loan cost |
 | Otherwise | Weak yield |
 
 **Monthly rent allocation (doughnut chart):** gross monthly rent is split into vacancy loss (`R × v`), maintenance and tax (`M`) and net profit (`R × (1 − v) − M`). Each slice has a floor of zero, so a loss-making deal still draws correctly.
+
+## AI deal assistant
+
+The assistant runs through the server, so no credentials ever reach the browser.
+
+1. The browser builds a compact JSON summary of the screen (about 3 KB): pin and accessibility score, circle-rate category, every input, the computed results, loan and exit figures, the 10-year projection and up to 12 saved properties.
+2. `POST /api/assistant/chat` receives the conversation (up to 24 messages) and that summary. The server validates it, attaches the summary to the latest question inside a `<deal_context>` block, and calls Claude with a fixed system prompt that explains the app's formulas and how to answer.
+3. The reply streams back to the browser as server-sent events, which the drawer renders as it arrives. A **Stop** button cancels the request.
+
+Request settings: model `claude-opus-5-5`, effort `medium`, automatic prompt caching, and server-side refusal fallback (`fallbacks: "default"`), so a declined request is retried on another model before an error is shown.
+
+Without credentials the app works normally and the drawer shows the setup steps. Errors such as a bad key, rate limits or no credits come back as a plain message with a **Try again** button.
 
 ## Persistence and offline fallback
 
@@ -251,8 +301,10 @@ The app never needs a database to run:
 | Method | Endpoint | Body / params | Response |
 |---|---|---|---|
 | `GET` | `/api/health` | — | `{ status, uptime, database: { configured, connected, lastError } }` |
-| `POST` | `/api/analyze/location` | `{ lat, lng }` | `{ score, rating, breakdown[], counts, radiusMeters, cached, stale?, fetchedAt }`. `400` for bad coordinates, `504` if every mirror fails |
+| `POST` | `/api/analyze/location` | `{ lat, lng }` | `{ score, rating, breakdown[], counts, points, radiusMeters, cached, stale?, fetchedAt }`. `points` holds `[lat, lng, name, kind]` samples per factor. `400` for bad coordinates, `504` if every mirror fails |
 | `GET` | `/api/analyze/cache/stats` | — | `{ entries }` |
+| `GET` | `/api/assistant/status` | — | `{ available, model }`. `available` is whether the server found Claude credentials |
+| `POST` | `/api/assistant/chat` | `{ messages: [{ role, content }], context }` | Server-sent events: `text` chunks, then `done`, `refusal` or `error { code, message }`. `400` for an invalid conversation |
 | `GET` | `/api/properties` | — | `{ storage: 'mongo' \| 'memory', properties[] }` |
 | `POST` | `/api/properties` | property object (see above) | `201 { storage, property }`. `200` if the `clientId` already exists, `400 { error, details[] }` if invalid |
 | `DELETE` | `/api/properties/:id` | server `id` or `clientId` | `204`, or `404` if not found |
@@ -267,7 +319,7 @@ curl -X POST http://localhost:3000/api/analyze/location \
 
 ## Getting started
 
-**Prerequisites:** Node.js 18 or newer (for native `fetch`). MongoDB is optional.
+**Prerequisites:** Node.js 20 or newer. MongoDB is optional.
 
 ```bash
 git clone <your-repo-url> property-yield-analyzer
@@ -282,6 +334,8 @@ Open **http://localhost:3000**.
 - `npm run dev` restarts the server automatically when files change (`node --watch`).
 - To use MongoDB, set `MONGO_URI` in `server/.env`, for example `mongodb://127.0.0.1:27017/property-yield-analyzer` or a MongoDB Atlas connection string. The *Saved Properties* badge shows **MongoDB** when it's connected.
 
+**Turning on the AI assistant (optional):** the server needs Claude API credentials. Either sign in once with the [Anthropic CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) by running `ant auth login`, or put `ANTHROPIC_API_KEY=...` in `server/.env`. Then restart with `npm start`. API usage is billed to your Claude Console account.
+
 **Exporting a brief:** set up a deal, then click **Export Investment Brief** → **Print / Save PDF**, and choose *Save as PDF* as the destination. Pressing `Ctrl+P` anywhere in the app also prints the brief instead of the dashboard.
 
 ## Configuration
@@ -295,7 +349,28 @@ All variables are optional and live in `server/.env`:
 | `CACHE_TTL_MINUTES` | `30` | How long a location analysis stays fresh |
 | `OVERPASS_URLS` | 4 public mirrors | Comma-separated Overpass endpoints, in order of preference |
 | `OVERPASS_TIMEOUT_MS` | `30000` | Timeout for a single Overpass attempt |
+| `ANTHROPIC_API_KEY` | *(unset)* | Claude API key for the assistant. Not needed if you signed in with `ant auth login` |
+| `ASSISTANT_MODEL` | `claude-opus-5-5` | Claude model used by the assistant |
+| `ASSISTANT_EFFORT` | `medium` | How hard the model thinks: `low`, `medium`, `high` |
 | `OVERPASS_BUDGET_MS` | `60000` | Total time allowed across all retries and mirrors |
+| `ASSISTANT_HOURLY_LIMIT` | `20` | Assistant questions each visitor may ask per hour (`0` = no limit) |
+| `ASSISTANT_DAILY_LIMIT` | `200` | Assistant questions for the whole site per day, to cap API spend (`0` = no limit) |
+| `ANALYZE_LIMIT` | `60` | Location analyses per visitor per 10 minutes, to respect the free Overpass servers |
+| `TRUST_PROXY` | `1` | Proxy hops to trust when reading visitor IPs. Hosts like Render need `1`; `false` turns it off |
+| `CORS_ORIGIN` | *(unset)* | Other sites allowed to call the API. Unset means only the app itself |
+
+## Deploying to Render (free)
+
+The repository includes a [`render.yaml`](render.yaml) blueprint for a free Render web service.
+
+1. Push the project to a GitHub repository.
+2. In Render, choose **New → Blueprint**, connect the repository and apply it.
+3. When asked, fill in the secret settings, or leave them blank:
+   - `MONGO_URI`: a free [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) M0 cluster keeps saved properties across restarts. Without it, saved properties live in server memory and in each visitor's browser.
+   - `ANTHROPIC_API_KEY`: turns on the AI assistant. The hourly and daily limits above cap what the public can spend.
+4. Render builds with `npm ci --omit=dev`, starts with `npm start` and checks `/api/health`. Every push to the main branch redeploys.
+
+Free services sleep after 15 minutes without visits, so the first visit afterwards takes 30 to 60 seconds, and in-memory data is lost.
 
 ## Project structure
 
@@ -304,27 +379,33 @@ All variables are optional and live in `server/.env`:
 │   ├── index.html          Dashboard layout, compare dialog, brief overlay
 │   ├── style.css           Responsive layout and @media print styles
 │   ├── app.js              Map, search, pin analysis, app state, wiring
-│   ├── calculator.js       Yield model, projection, inputs and sliders
-│   ├── charts.js           Chart.js cash flow and allocation charts
-│   ├── properties.js       Saved list, selection, comparison table
+│   ├── calculator.js       Yield, loan, exit and IRR model, inputs and sliders
+│   ├── areaPrices.js       Delhi circle rates, locality lookup, price benchmark
+│   ├── charts.js           Chart.js cash flow, allocation and loan charts
+│   ├── properties.js       Saved list, comparison table, CSV export
 │   ├── storage.js          API client and localStorage sync
+│   ├── assistant.js        AI assistant drawer, streaming and message rendering
+│   ├── theme.js            Light / dark / auto theme switch
 │   ├── brief.js            Investment brief renderer and print handling
 │   └── utils.js            HTML escaping
 ├── server/
 │   ├── server.js           Express app, static hosting, start-up
 │   ├── routes/
 │   │   ├── analyze.js      Overpass query, failover, scoring
+│   │   ├── assistant.js    Claude assistant route with streaming
 │   │   └── properties.js   Validation and CRUD routes
 │   ├── models/
 │   │   └── Property.js     Mongoose schema with 2dsphere index
 │   ├── utils/
 │   │   ├── cache.js        TTL cache with stale reads
 │   │   ├── db.js           MongoDB connection and status
-│   │   └── propertyStore.js  Mongo and in-memory repositories
+│   │   ├── propertyStore.js  Mongo and in-memory repositories
+│   │   └── rateLimit.js    Per-visitor and daily request limits
 │   └── .env.example
 ├── docs/
 │   ├── sample-investment-brief.pdf
 │   └── screenshots/
+├── render.yaml             Render free-tier deployment blueprint
 └── package.json
 ```
 
@@ -336,7 +417,9 @@ All variables are optional and live in `server/.env`:
 |---|---|
 | Dashboard with a scored location | ![Dashboard](docs/screenshots/dashboard.png) |
 | Location Accessibility breakdown | ![Accessibility score](docs/screenshots/accessibility-score.png) |
+| Area prices and market benchmark | ![Area prices](docs/screenshots/area-prices.png) |
 | Stress-test sliders and yield summary | ![Yield summary](docs/screenshots/yield-summary.png) |
+| Loan & EMI and exit return | ![Financing and exit](docs/screenshots/financing-exit.png) |
 | 10-year cash flow and rent allocation charts | ![Charts](docs/screenshots/charts.png) |
 | Side-by-side property comparison | ![Comparison](docs/screenshots/comparison.png) |
 | Investment brief (print preview) | ![Investment brief](docs/screenshots/investment-brief.png) |
@@ -346,14 +429,17 @@ All variables are optional and live in `server/.env`:
 **Known limitations**
 
 - **Overpass availability:** the public Overpass servers are volunteer-run and can be slow or unavailable. The failover, retries and stale cache soften this, but a brand-new location can still fail during an outage. The calculator keeps working regardless.
-- **OSM tagging:** scores reflect how well an area is mapped in OpenStreetMap. Some city-centre arterials are tagged `secondary` and don't count as major roads.
-- **Financial scope:** the model leaves out loan amortisation, income tax, GST on rent, depreciation and capital appreciation. The loan rate is used only as a hurdle rate.
+- **OSM tagging:** scores reflect how well an area is mapped in OpenStreetMap. Road access counts road segments, so long roads split into many short ways count more than once; tertiary and residential streets are not counted.
+- **Financial scope:** the model leaves out income tax, GST on rent, depreciation, lease lock-ins and security deposits. Maintenance and tax are held flat while rent escalates.
+- **Circle rates:** the built-in table is Delhi's 2014 notification, a legal minimum for stamp duty rather than market value, and a revision is pending. Only about 110 well-known colonies are auto-detected; other localities need the category picked by hand. Noida and Gurugram are not covered.
+- **Market prices:** there is no free, legal API for Indian property prices, so the market rate is entered by the user.
 - **In-memory storage:** without MongoDB, the server's copy is lost on restart and is rebuilt from each browser's `localStorage`.
 
 **Possible next steps**
 
-- Loan amortisation with LTV and EMI, and cash-on-cash return and IRR
-- Escalating maintenance costs and a lease lock-in or rent-free period
+- Lease terms: security deposit, lock-in and rent-free fit-out period
+- Circle-rate tables for Noida and Gurugram, and after-tax yield
+- Escalating maintenance costs
 - "Find similar sites nearby" using the `2dsphere` index (`$near` queries)
 - Isochrone-based reachability (for example, a 10-minute walk) instead of a fixed radius
 - Automated tests for the calculator and API routes, and CI
