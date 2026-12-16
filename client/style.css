@@ -332,6 +332,34 @@ a { color: inherit; }
 .leaflet-bar { border: 1px solid var(--line) !important; border-radius: 14px !important; overflow: hidden; box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.8) !important; }
 .leaflet-bar a { width: 36px !important; height: 36px !important; line-height: 36px !important; color: var(--text) !important; background: rgba(22, 24, 28, 0.85) !important; border-bottom-color: var(--line) !important; font-weight: 400; }
 .leaflet-bar a:hover { background: rgba(40, 43, 49, 0.95) !important; }
+.leaflet-control-layers {
+  border: 1px solid var(--line) !important;
+  border-radius: 99px !important;
+  background: rgba(16, 17, 20, 0.78) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.8) !important;
+  color: var(--text);
+  padding: 4px !important;
+}
+.leaflet-control-layers-expanded { padding: 4px !important; }
+.leaflet-control-layers-list, .leaflet-control-layers-base { display: flex; gap: 2px; }
+.leaflet-control-layers-separator { display: none; }
+.leaflet-control-layers-base label { margin: 0; }
+.leaflet-control-layers-base label > span { display: block; cursor: pointer; }
+.leaflet-control-layers-selector { position: absolute; opacity: 0; pointer-events: none; }
+.leaflet-control-layers-base label span span {
+  display: block;
+  padding: 7px 14px;
+  border-radius: 99px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-2);
+  transition: background 0.15s, color 0.15s;
+}
+.leaflet-control-layers-base label:hover span span { color: var(--text); }
+.leaflet-control-layers-base label .leaflet-control-layers-selector:checked + span { background: var(--lime); color: #111307; }
+.leaflet-bottom.leaflet-left { margin-bottom: 6px; }
 .leaflet-control-attribution { font-size: 10px !important; background: rgba(14, 15, 18, 0.7) !important; color: var(--muted) !important; border-radius: 8px 0 0 0; }
 .leaflet-control-attribution a { color: var(--text-2) !important; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #1b1d21; color: var(--text); border: 1px solid var(--line); }
@@ -875,6 +903,8 @@ body.brief-open { overflow: hidden; }
 .brief-table.kv th { font-weight: 400; color: var(--b-soft); width: 46%; padding-left: 0; }
 .brief-table.kv td { font-weight: 600; }
 .brief-table.cashflow { font-size: 8.5pt; }
+.brief-table.cashflow.with-loan { font-size: 7.6pt; }
+.brief-table.cashflow.with-loan th, .brief-table.cashflow.with-loan td { padding: 4px 4px; }
 .brief-table.cashflow tr.breakeven { background: var(--accent-wash) !important; font-weight: 700; color: var(--b-accent); }
 
 .brief-footer { margin-top: 10px; padding-top: 7px; border-top: 1px solid var(--b-line); font-size: 7pt; color: var(--b-soft); }
@@ -934,3 +964,22 @@ body.brief-open { overflow: hidden; }
   .brief a { color: var(--b-ink); text-decoration: none; }
   .brief-table, .brief-table tr, .brief-kpi { break-inside: avoid; }
 }
+
+/* ============ Financing ============ */
+.row-financing { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+.financing-panel { display: flex; flex-direction: column; }
+.financing-panel .ledger { margin-bottom: 0; }
+.finance-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 34px 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.65;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--line);
+}
+.finance-empty strong { color: var(--lime); font-weight: 600; }
+@media (max-width: 1180px) { .row-financing { grid-template-columns: 1fr; } }

@@ -20,6 +20,7 @@ const COLORS = {
 
 let cashFlowChart;
 let allocationChart;
+let loanChart;
 
 function applyDefaults() {
   Chart.defaults.font.family = '"Outfit", "Inter", "Segoe UI", system-ui, sans-serif';
@@ -144,9 +145,40 @@ export function initCharts() {
     plugins: [centreLabel],
   });
 
+  loanChart = new Chart(document.getElementById('loan-chart'), {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Loan EMI', data: [], backgroundColor: COLORS.expenses, borderRadius: 6, borderSkipped: false, barPercentage: 0.6 },
+        { label: 'Cash to you', data: [], backgroundColor: [], borderRadius: 6, borderSkipped: false, barPercentage: 0.6 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 6 } },
+      scales: {
+        x: { stacked: true, grid: { display: false }, border: { color: COLORS.grid }, ticks: { padding: 8 } },
+        y: {
+          stacked: true,
+          grid: { color: COLORS.grid, drawTicks: false },
+          border: { display: false },
+          ticks: { padding: 10, maxTicksLimit: 6, callback: (v) => formatINRCompact(v) },
+        },
+      },
+      plugins: {
+        legend: { position: 'bottom', align: 'start' },
+        tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${formatINR(ctx.parsed.y)}` } },
+      },
+    },
+  });
+
   document.fonts?.ready.then(() => {
     cashFlowChart.update();
     allocationChart.update();
+    loanChart.update();
   });
 }
 
@@ -194,4 +226,13 @@ export function updateCharts(result) {
   const expenseShare = Math.min(expenses, Math.max(gross - vacancyLoss, 0));
   allocationChart.data.datasets[0].data = [Math.max(netProfit, 0), expenseShare, vacancyLoss];
   allocationChart.update();
+
+  if (loanChart) {
+    const [emi, owner] = loanChart.data.datasets;
+    loanChart.data.labels = result.projection.map((p) => `Y${p.year}`);
+    emi.data = result.projection.map((p) => p.debtService);
+    owner.data = result.projection.map((p) => p.leveredCashFlow);
+    owner.backgroundColor = result.projection.map((p) => (p.leveredCashFlow >= 0 ? COLORS.net : COLORS.barNegative));
+    loanChart.update();
+  }
 }

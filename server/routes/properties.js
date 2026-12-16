@@ -13,6 +13,8 @@ const FINANCIAL_RULES = {
   vacancy: { min: 0, max: 100 },
   escalation: { min: 0, max: 100 },
   loanRate: { min: 0, max: 100 },
+  ltv: { min: 0, max: 100 },
+  tenure: { min: 0, max: 50 },
   priceAdj: { min: -100, max: 100 },
 };
 

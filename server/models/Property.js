@@ -28,6 +28,8 @@ const financialsSchema = new Schema(
     vacancy: { type: Number, default: 0, min: 0, max: 100 },
     escalation: { type: Number, default: 0, min: 0, max: 100 },
     loanRate: { type: Number, default: 0, min: 0, max: 100 },
+    ltv: { type: Number, default: 0, min: 0, max: 100 },
+    tenure: { type: Number, default: 0, min: 0, max: 50 },
     priceAdj: { type: Number, default: 0, min: -100, max: 100 },
   },
   { _id: false },

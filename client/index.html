@@ -20,6 +20,7 @@
       <div class="nav-pills">
         <a href="#site" class="active">Site</a>
         <a href="#deal">Deal</a>
+        <a href="#financing">Financing</a>
         <a href="#projection">Projection</a>
         <a href="#portfolio">Portfolio</a>
       </div>
@@ -105,6 +106,15 @@
             <span class="field-label">Loan interest rate</span>
             <span class="control"><input name="loanRate" type="number" min="0" max="30" step="any" value="9.5" placeholder="9.5" /><span class="affix">%</span></span>
           </label>
+          <label class="field">
+            <span class="field-label">Loan amount (% of price)</span>
+            <span class="control"><input name="ltv" type="number" min="0" max="90" step="any" value="40" placeholder="40" /><span class="affix">%</span></span>
+            <span class="field-hint" data-hint="loanAmount"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Loan tenure</span>
+            <span class="control"><input name="tenure" type="number" min="1" max="30" step="1" value="15" placeholder="15" /><span class="affix">years</span></span>
+          </label>
         </form>
 
         <div class="stress">
@@ -141,6 +151,30 @@
           <button type="button" class="btn btn-line" id="export-brief">Export investment brief</button>
           <span class="save-status" id="save-status" role="status"></span>
         </div>
+      </article>
+    </section>
+
+    <section id="financing" class="row row-financing">
+      <article class="panel financing-panel" aria-labelledby="financing-title">
+        <header class="panel-head">
+          <div>
+            <p class="eyebrow">Financing</p>
+            <h2 id="financing-title">Loan &amp; EMI</h2>
+          </div>
+          <span class="status" id="dscr-status">—</span>
+        </header>
+        <div id="financing-body" class="metrics"></div>
+      </article>
+
+      <article class="panel chart-panel" aria-labelledby="loan-chart-title">
+        <header class="panel-head">
+          <div>
+            <p class="eyebrow">Each year</p>
+            <h2 id="loan-chart-title">Net rent split between EMI and you</h2>
+          </div>
+        </header>
+        <div class="chart-wrap tall"><canvas id="loan-chart" aria-label="Yearly net rent split between loan EMI and cash to the owner"></canvas></div>
+        <p class="chart-note" id="loan-note"></p>
       </article>
     </section>
 
@@ -211,7 +245,7 @@
   </div>
 
   <footer class="site-footer">
-    <span>Map data © OpenStreetMap contributors</span>
+    <span>Satellite imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors</span>
     <span>Proximity data via Overpass API · Geocoding via Nominatim</span>
   </footer>
 

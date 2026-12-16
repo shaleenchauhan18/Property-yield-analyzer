@@ -51,6 +51,29 @@ function metricsSection(inputs, r) {
   </section>`;
 }
 
+function financingSection(inputs, r) {
+  const L = r.loan;
+  if (!L.active) {
+    return `<section class="brief-section"><h3>Financing</h3>
+      <p class="brief-muted">All-cash purchase: no loan is modelled, so all net rent accrues to the owner.</p></section>`;
+  }
+  const rows = [
+    ['Loan amount', `${formatINR(L.amount)} (${L.ltv}% of price)`],
+    ['Rate · tenure', `${inputs.loanRate}% · ${L.tenure} years`],
+    ['Monthly EMI', formatINR(L.emi)],
+    ['Owner cash in', formatINR(L.equity)],
+    ['Cash after EMI / month', formatINR(L.monthlyAfterDebt)],
+    ['Cash-on-cash return', formatPct(L.cashOnCash)],
+    ['DSCR', `${L.dscr.toFixed(2)}×`],
+  ];
+  return `<section class="brief-section">
+    <h3>Financing</h3>
+    <table class="brief-table compact kv"><tbody>${rows
+      .map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`)
+      .join('')}</tbody></table>
+  </section>`;
+}
+
 function assumptionsSection(inputs, r) {
   const rows = [
     ['Carpet area', `${inputs.area.toLocaleString('en-IN')} sq. ft.`],
@@ -74,6 +97,7 @@ function assumptionsSection(inputs, r) {
 
 function cashFlowSection(r) {
   const breakEvenRow = r.breakEvenYear == null ? -1 : Math.ceil(r.breakEvenYear);
+  const hasLoan = r.loan.active;
   const rows = r.projection
     .map((p) => {
       const recovered = r.totalCapital > 0 ? (p.cumulative / r.totalCapital) * 100 : 0;
@@ -85,14 +109,15 @@ function cashFlowSection(r) {
         <td class="num">${formatINR(p.netCashFlow)}</td>
         <td class="num">${formatINR(p.cumulative)}</td>
         <td class="num">${recovered.toFixed(1)}%</td>
+        ${hasLoan ? `<td class="num">${formatINR(-p.debtService)}</td><td class="num">${formatINR(p.leveredCashFlow)}</td>` : ''}
       </tr>`;
     })
     .join('');
 
   return `<section class="brief-section">
     <h3>10-Year Cash Flow Projection</h3>
-    <table class="brief-table cashflow">
-      <thead><tr><th>Period</th><th class="num">Gross Rent</th><th class="num">Vacancy Loss</th><th class="num">Maint. &amp; Tax</th><th class="num">Net Cash Flow</th><th class="num">Cumulative</th><th class="num">Capital Recovered</th></tr></thead>
+    <table class="brief-table cashflow${hasLoan ? ' with-loan' : ''}">
+      <thead><tr><th>Period</th><th class="num">Gross Rent</th><th class="num">Vacancy Loss</th><th class="num">Maint. &amp; Tax</th><th class="num">Net Cash Flow</th><th class="num">Cumulative</th><th class="num">Capital Recovered</th>${hasLoan ? '<th class="num">Loan EMI</th><th class="num">After EMI</th>' : ''}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
     <p class="brief-muted">${
@@ -117,12 +142,15 @@ export function renderBrief({ pin, analysis, inputs, result }) {
     </header>
     ${metricsSection(inputs, result)}
     <div class="brief-columns">
-      ${locationSection(pin, analysis)}
+      <div>
+        ${locationSection(pin, analysis)}
+        ${financingSection(inputs, result)}
+      </div>
       ${assumptionsSection(inputs, result)}
     </div>
     ${cashFlowSection(result)}
     <footer class="brief-footer">
-      Indicative analysis only, not investment advice. Landmark counts from OpenStreetMap contributors via the Overpass API; figures exclude financing costs, income tax and capital appreciation.
+      Indicative analysis only, not investment advice. Landmark counts from OpenStreetMap contributors via the Overpass API; loan figures assume a fixed rate with equal monthly instalments; figures exclude income tax and capital appreciation.
     </footer>`;
 }
 

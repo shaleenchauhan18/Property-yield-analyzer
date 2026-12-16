@@ -1,4 +1,4 @@
-import { initCalculator, dealVerdict, formatINR, formatPct } from './calculator.js';
+import { initCalculator, dealVerdict, dscrTone, formatINR, formatPct } from './calculator.js';
 import { initBrief } from './brief.js';
 import { initCharts, updateCharts } from './charts.js';
 import { initSavedProperties } from './properties.js';
@@ -20,6 +20,9 @@ const els = {
   breakEvenNote: document.getElementById('breakeven-note'),
   calcForm: document.getElementById('calc-form'),
   resetBtn: document.getElementById('reset-inputs'),
+  financing: document.getElementById('financing-body'),
+  dscrStatus: document.getElementById('dscr-status'),
+  loanNote: document.getElementById('loan-note'),
 };
 
 const state = {
@@ -39,11 +42,25 @@ function setStatus(text, tone = '') {
 /* ---------- Map ---------- */
 
 const map = L.map('map', { zoomControl: true }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const esriLayer = (path, options = {}) => L.tileLayer(`${ESRI}/${path}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, maxNativeZoom: 18, ...options });
+
+const satellite = L.layerGroup([
+  esriLayer('World_Imagery', {
+    attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics &middot; Labels &copy; Esri',
+  }),
+  esriLayer('Reference/World_Transportation', { opacity: 0.55 }),
+  esriLayer('Reference/World_Boundaries_and_Places'),
+]);
+
+const streets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   className: 'muted-tiles',
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-}).addTo(map);
+});
+
+satellite.addTo(map);
+L.control.layers({ Satellite: satellite, Streets: streets }, null, { position: 'bottomleft', collapsed: false }).addTo(map);
 
 const pinIcon = L.divIcon({ className: 'site-pin', html: '<span></span>', iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -14] });
 
@@ -183,6 +200,8 @@ const ICONS = {
   trend: '<svg viewBox="0 0 24 24"><path d="M4 16l5-5 4 4 7-7"/><path d="M15 8h5v5"/></svg>',
   percent: '<svg viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+  bank: '<svg viewBox="0 0 24 24"><path d="M4 10h16L12 4z"/><path d="M6 10v7M10 10v7M14 10v7M18 10v7M4 20h16"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
 };
 
 const figure = (label, value, unit, sub, primary = false, icon = 'trend') => `
@@ -205,6 +224,47 @@ function verdictNote(inputs, r) {
     return `A net yield of <strong>${r.netYield.toFixed(2)}%</strong> clears the ${inputs.loanRate}% loan rate by ${spread} points, so borrowing to buy would add to returns.`;
   }
   return `A net yield of <strong>${r.netYield.toFixed(2)}%</strong> sits ${spread} points below the ${inputs.loanRate}% loan rate. A loan-funded purchase would dilute returns; it works best as an all-cash or low-leverage hold.`;
+}
+
+const DSCR_LABELS = { good: 'EMI well covered', warn: 'Thin EMI cover', bad: 'Rent below EMI' };
+
+function renderFinancing(inputs, r) {
+  const L = r.loan;
+  if (!L.active) {
+    els.dscrStatus.textContent = 'All cash';
+    els.dscrStatus.className = 'status';
+    els.financing.innerHTML = `<p class="finance-empty">No loan in this deal. Set <strong>Loan amount</strong> and <strong>Loan tenure</strong> in the assumptions to see the monthly EMI, the cash left after it, cash-on-cash return and DSCR.</p>`;
+    els.loanNote.textContent = 'With no loan, all of the net rent comes to you.';
+    return;
+  }
+
+  const tone = dscrTone(L.dscr);
+  els.dscrStatus.textContent = DSCR_LABELS[tone];
+  els.dscrStatus.className = `status ${tone}`;
+
+  const paidOffYear = L.tenure <= 10 ? Math.ceil(L.tenure) : null;
+  const pct = (v) => (Number.isFinite(v) ? v.toFixed(2) : '—');
+
+  els.financing.innerHTML = `
+    <div class="headline">
+      ${figure('Cash-on-cash return', pct(L.cashOnCash), Number.isFinite(L.cashOnCash) ? '%' : '', `${formatINR(L.cashAfterDebt)} a year after EMI`, true, 'trend')}
+      ${figure('Monthly EMI', formatINR(L.emi), '', `${L.tenure} yrs at ${inputs.loanRate}%`, false, 'bank')}
+      ${figure('DSCR', L.dscr.toFixed(2), '×', 'lenders look for 1.25× or more', false, 'shield')}
+    </div>
+    <dl class="ledger">
+      ${ledgerRow('Loan amount', formatINR(L.amount), `${L.ltv}% of the ${inWords(r.price)} purchase price`)}
+      ${ledgerRow('Your cash in', formatINR(L.equity), 'Down payment plus registration and fit-out')}
+      ${ledgerRow('Monthly cash after EMI', formatINR(L.monthlyAfterDebt), `${formatINR(r.monthly.netProfit)} net rent minus ${formatINR(L.emi)} EMI`, L.monthlyAfterDebt < 0 ? 'bad' : 'good')}
+      ${ledgerRow('Total interest over the loan', formatINR(L.totalInterest), `Across ${Math.round(L.tenure * 12)} monthly instalments`)}
+      ${ledgerRow('Loan left after ten years', paidOffYear ? 'Paid off' : formatINR(L.balanceAtHorizon), paidOffYear ? `Final EMI in year ${paidOffYear}` : 'Outstanding principal at the end of year 10')}
+      ${ledgerRow('Ten-year cash after EMI', formatINR(L.tenYearCashFlow), `With ${inputs.escalation}% annual rent escalation`, L.tenYearCashFlow < 0 ? 'bad' : '')}
+    </dl>`;
+
+  els.loanNote.innerHTML = L.tenYearCashFlow < 0
+    ? `Rent does not cover the EMI. Over ten years you would pay in <strong>${inWords(-L.tenYearCashFlow)}</strong> more on top of your ${inWords(L.equity)} cash in.`
+    : L.equityBreakEvenYear == null
+    ? `Cash left after EMI recovers <strong>${formatPct((L.tenYearCashFlow / L.equity) * 100, 1)}</strong> of your ${inWords(L.equity)} within ten years.`
+    : `Your ${inWords(L.equity)} cash in is recovered from rent after EMI in <strong>year ${Math.ceil(L.equityBreakEvenYear)}</strong>.`;
 }
 
 function renderMetrics(inputs, r) {
@@ -234,8 +294,9 @@ function renderMetrics(inputs, r) {
   els.verdict.className = `status ${verdict.tone}`;
 
   for (const hint of document.querySelectorAll('[data-hint]')) {
-    const value = inputs[hint.dataset.hint];
-    hint.textContent = value >= 1e5 ? inWords(value) : '';
+    const key = hint.dataset.hint;
+    const value = key === 'loanAmount' ? r.loan.amount : inputs[key];
+    hint.textContent = value >= 1e5 ? `${inWords(value)}${key === 'loanAmount' ? ' loan' : ''}` : '';
   }
   for (const range of els.calcForm.ownerDocument.querySelectorAll('input[type="range"]')) {
     const span = Number(range.max) - Number(range.min);
@@ -273,7 +334,7 @@ function getSnapshot() {
 }
 
 function loadProperty(property) {
-  calculator.setValues({ propertyName: property.propertyName, ...property.financials });
+  calculator.setValues({ ltv: 0, tenure: 15, propertyName: property.propertyName, ...property.financials });
   const { lat, lng } = property.location;
   map.setView([lat, lng], Math.max(map.getZoom(), 15));
   dropPin(lat, lng);
@@ -285,6 +346,7 @@ const calculator = initCalculator(els.calcForm, (inputs, result) => {
   state.inputs = inputs;
   state.result = result;
   renderMetrics(inputs, result);
+  renderFinancing(inputs, result);
   updateCharts(result);
 });
 els.resetBtn.addEventListener('click', calculator.reset);

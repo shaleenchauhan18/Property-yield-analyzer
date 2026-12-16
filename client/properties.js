@@ -1,4 +1,4 @@
-import { formatINR, formatPct } from './calculator.js';
+import { computeYield, formatINR, formatPct } from './calculator.js';
 import { loadProperties, saveProperty, deleteProperty } from './storage.js';
 import { escapeHTML } from './utils.js';
 
@@ -13,6 +13,11 @@ const STORAGE_LABELS = {
 const effectivePrice = (p) => p.financials.price * (1 + (p.financials.priceAdj || 0) / 100);
 const formatYears = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} yrs` : 'Never');
 const formatScore = (v) => (Number.isFinite(v) ? `${Math.round(v)} / 100` : 'Not scored');
+const loanOf = (p) => computeYield({ ltv: 0, tenure: 0, ...p.financials }).loan;
+const withLoan = (fn, fallback = 'No loan') => (p) => {
+  const loan = loanOf(p);
+  return loan.active ? fn(loan, p) : fallback;
+};
 
 const COMPARE_ROWS = [
   { label: 'Location', render: (p) => `${p.location.lat.toFixed(4)}, ${p.location.lng.toFixed(4)}` },
@@ -26,6 +31,10 @@ const COMPARE_ROWS = [
   { label: 'Net yield', value: (p) => p.netYield, best: 'max', render: (p) => formatPct(p.netYield) },
   { label: 'Payback period', value: (p) => p.paybackPeriod, best: 'min', render: (p) => formatYears(p.paybackPeriod) },
   { label: 'Location score', value: (p) => p.locationScore, best: 'max', render: (p) => formatScore(p.locationScore) },
+  { label: 'Loan · tenure', render: withLoan((l, p) => `${l.ltv}% · ${l.tenure} yrs at ${p.financials.loanRate}%`, 'All cash') },
+  { label: 'Monthly EMI', render: withLoan((l) => formatINR(l.emi), '₹0') },
+  { label: 'Cash-on-cash return', value: (p) => loanOf(p).cashOnCash, best: 'max', render: (p) => formatPct(loanOf(p).cashOnCash) },
+  { label: 'DSCR', value: (p) => loanOf(p).dscr ?? NaN, best: 'max', render: withLoan((l) => `${l.dscr.toFixed(2)}×`) },
   {
     label: 'Roads · transit · banks · retail',
     render: (p) => {
