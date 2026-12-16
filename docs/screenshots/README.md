@@ -1,6 +1,6 @@
 # Screenshots
 
-Save screenshots here with these file names so they appear in the main README:
+These screenshots appear in the main README. To refresh one, save a new image with the same file name:
 
 - `dashboard.png`: full dashboard with a pinned, scored location
 - `accessibility-score.png`: the Location Accessibility card

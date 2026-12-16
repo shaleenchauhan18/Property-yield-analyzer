@@ -4,8 +4,7 @@ A full-stack web app that helps business owners and investors judge a commercial
 
 **Live demo:** [property-yield-analyzer.onrender.com](https://property-yield-analyzer.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take up to a minute while the server wakes up.
 
-![Dashboard overview](docs/screenshots/dashboard.png)
-<!-- Screenshot placeholder: add docs/screenshots/dashboard.png -->
+![Dashboard with a scored Connaught Place site on the satellite map](docs/screenshots/dashboard.png)
 
 ---
 
@@ -413,7 +412,7 @@ Free services sleep after 15 minutes without visits, so the first visit afterwar
 
 ## Screenshots
 
-> Placeholders: capture these and save them to `docs/screenshots/` with the file names below.
+> Captured from the app with three demo deals in Connaught Place, Karol Bagh and Saket.
 
 | View | File |
 |---|---|
