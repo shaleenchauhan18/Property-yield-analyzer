@@ -123,7 +123,9 @@ async function analyzeLocation(lat, lng) {
     if (err.name === 'AbortError') return;
     setStatus('Unavailable', 'bad');
     els.scoreBody.className = 'score-body error';
-    els.scoreBody.innerHTML = `<p>${escapeHTML(err.message)}</p>`;
+    els.scoreBody.innerHTML = `<p>${escapeHTML(err.message)}</p>
+      <button type="button" class="ghost retry-btn" id="retry-analysis">Retry analysis</button>`;
+    document.getElementById('retry-analysis').addEventListener('click', () => analyzeLocation(lat, lng));
   } finally {
     if (activeRequest === controller) activeRequest = null;
   }

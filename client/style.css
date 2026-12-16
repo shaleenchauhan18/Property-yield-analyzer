@@ -125,7 +125,8 @@ button.ghost { background: transparent; color: var(--accent); border: 1px solid 
 
 .score-body { display: grid; grid-template-columns: 150px 1fr; gap: 20px; align-items: center; }
 .score-body.empty, .score-body.error { display: block; }
-.score-body.error p { color: var(--bad); }
+.score-body.error p { color: var(--bad); line-height: 1.5; }
+.retry-btn { margin-top: 12px; }
 
 .score-ring {
   --pct: 0;

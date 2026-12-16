@@ -4,19 +4,31 @@ const TTLCache = require('../utils/cache');
 const router = express.Router();
 
 const RADIUS_M = 1000;
-const OVERPASS_TIMEOUT_MS = Number(process.env.OVERPASS_TIMEOUT_MS) || 20000;
+const OVERPASS_TIMEOUT_MS = Number(process.env.OVERPASS_TIMEOUT_MS) || 30000;
+const TOTAL_BUDGET_MS = Number(process.env.OVERPASS_BUDGET_MS) || 60000;
+const MAX_ATTEMPTS = 6;
+const RETRY_DELAY_MS = 1500;
+const ENDPOINT_COOLDOWN_MS = 5 * 60 * 1000;
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const OVERPASS_ENDPOINTS = (process.env.OVERPASS_URLS ||
-  'https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter')
+  [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ].join(','))
   .split(',')
   .map((url) => url.trim())
   .filter(Boolean);
+
+const endpointHealth = new Map(OVERPASS_ENDPOINTS.map((e) => [e, { lastSuccess: 0, lastFailure: 0 }]));
 
 const cache = new TTLCache({
   ttlMs: (Number(process.env.CACHE_TTL_MINUTES) || 30) * 60 * 1000,
 });
 
 const FACTORS = [
-  { key: 'highways', label: 'Primary / Trunk Roads', weight: 25, saturation: 10 },
+  { key: 'highways', label: 'Major Roads (Motorway / Trunk / Primary)', weight: 25, saturation: 10 },
   { key: 'transit', label: 'Metro / Rail Stations', weight: 30, saturation: 2 },
   { key: 'banking', label: 'Banks / ATMs', weight: 15, saturation: 8 },
   { key: 'retail', label: 'Retail & Food Outlets', weight: 30, saturation: 60 },
@@ -24,42 +36,84 @@ const FACTORS = [
 
 function buildQuery(lat, lng) {
   const around = `(around:${RADIUS_M},${lat},${lng})`;
-  return `[out:json][timeout:${Math.ceil(OVERPASS_TIMEOUT_MS / 1000)}];
-way["highway"~"^(primary|trunk)$"]${around};out count;
+  return `[out:json][timeout:${Math.ceil(OVERPASS_TIMEOUT_MS / 1000) - 5}];
+way["highway"~"^(motorway|trunk|primary)(_link)?$"]${around};out count;
 nwr["railway"~"^(station|halt)$"]${around};out count;
 nwr["amenity"~"^(bank|atm)$"]${around};out count;
 (nwr["shop"]${around};nwr["amenity"~"^(restaurant|cafe)$"]${around};);out count;`;
 }
 
+function endpointOrder() {
+  const now = Date.now();
+  const rank = (e) => {
+    const { lastSuccess, lastFailure } = endpointHealth.get(e);
+    if (lastSuccess > lastFailure) return 0;
+    if (now - lastFailure > ENDPOINT_COOLDOWN_MS) return 1;
+    return lastSuccess ? 2 : 3;
+  };
+  return [...OVERPASS_ENDPOINTS].sort((a, b) =>
+    rank(a) - rank(b) || endpointHealth.get(b).lastSuccess - endpointHealth.get(a).lastSuccess);
+}
+
+class OverpassError extends Error {
+  constructor(message, retryable) {
+    super(message);
+    this.retryable = retryable;
+  }
+}
+
+async function attempt(endpoint, query, timeoutMs) {
+  const host = new URL(endpoint).host;
+  let res;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'PropertyYieldAnalyzer/1.0',
+      },
+      body: new URLSearchParams({ data: query }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    if (err.name === 'TimeoutError' || err.name === 'AbortError') throw new OverpassError(`${host}: timed out`, true);
+    throw new OverpassError(`${host}: ${err.cause?.code || err.message}`, false);
+  }
+
+  if (!res.ok) throw new OverpassError(`${host}: HTTP ${res.status}`, RETRYABLE_STATUS.has(res.status));
+  if (!(res.headers.get('content-type') || '').includes('json')) {
+    const remark = (await res.text()).match(/Error<\/strong>:\s*([^<]{0,160})/)?.[1]?.trim();
+    const isTimeout = /timeout|timed out/i.test(remark || '');
+    throw new OverpassError(`${host}: ${remark || 'non-JSON response'}`, isTimeout);
+  }
+  return res.json();
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function queryOverpass(query) {
-  let lastError;
-  for (const endpoint of OVERPASS_ENDPOINTS) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS);
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const failures = [];
+  const dead = new Set();
+
+  for (let n = 0; n < MAX_ATTEMPTS; n += 1) {
+    const candidates = endpointOrder().filter((e) => !dead.has(e));
+    const remaining = deadline - Date.now();
+    if (!candidates.length || remaining < 3000) break;
+
+    const endpoint = candidates[0];
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': 'PropertyYieldAnalyzer/1.0',
-        },
-        body: new URLSearchParams({ data: query }),
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`Overpass responded ${res.status} at ${endpoint}`);
-      if (!(res.headers.get('content-type') || '').includes('json')) {
-        const body = await res.text();
-        const remark = body.match(/Error<\/strong>:\s*([^<]{0,160})/)?.[1]?.trim();
-        throw new Error(`Overpass returned a non-JSON response at ${endpoint}${remark ? `: ${remark}` : ''}`);
-      }
-      return await res.json();
+      const data = await attempt(endpoint, query, Math.min(OVERPASS_TIMEOUT_MS, remaining));
+      endpointHealth.get(endpoint).lastSuccess = Date.now();
+      return data;
     } catch (err) {
-      lastError = err.name === 'AbortError' ? new Error(`Overpass timed out at ${endpoint}`) : err;
-    } finally {
-      clearTimeout(timer);
+      endpointHealth.get(endpoint).lastFailure = Date.now();
+      failures.push(err.message);
+      if (!err.retryable) dead.add(endpoint);
+      else if (candidates.length === 1 || endpointHealth.get(endpoint).lastSuccess) await sleep(RETRY_DELAY_MS);
     }
   }
-  throw lastError;
+  throw new Error(`All Overpass servers failed: ${failures.join('; ')}`);
 }
 
 function parseCounts(data) {
@@ -125,7 +179,7 @@ router.post('/location', async (req, res) => {
     const stale = cache.getStale(key);
     if (stale) return res.json({ ...stale, cached: true, stale: true });
     return res.status(504).json({
-      error: 'Geospatial data is temporarily unavailable (OpenStreetMap Overpass did not respond). Please try again shortly.',
+      error: 'None of the public OpenStreetMap (Overpass) servers could be reached from this network. This is an outage on their side or a block on this connection, not a problem with the location. Try again in a few minutes.',
       detail: err.message,
     });
   }
