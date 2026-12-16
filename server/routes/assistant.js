@@ -91,24 +91,24 @@ function buildMessages(messages, context) {
 
 function describeError(err) {
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return { code: 'auth', message: 'The assistant could not sign in to the Claude API. Check the API key or sign-in on the server.' };
+    return { code: 'auth', message: 'The assistant could not sign in to the Anthropic API. Check the API key or sign-in on the server.' };
   }
   if (err instanceof Anthropic.RateLimitError) {
-    return { code: 'rate_limit', message: 'The Claude API is rate-limiting requests. Wait a moment and try again.' };
+    return { code: 'rate_limit', message: 'The Anthropic API is rate-limiting requests. Wait a moment and try again.' };
   }
   if (err instanceof Anthropic.BadRequestError) {
     const text = String(err.message || '');
-    if (/credit balance/i.test(text)) return { code: 'credits', message: 'The Claude API account has no credits left.' };
-    return { code: 'bad_request', message: 'The Claude API rejected the request.' };
+    if (/credit balance/i.test(text)) return { code: 'credits', message: 'The Anthropic API account has no credits left.' };
+    return { code: 'bad_request', message: 'The Anthropic API rejected the request.' };
   }
   if (err instanceof Anthropic.APIConnectionError) {
-    return { code: 'network', message: 'Could not reach the Claude API. Check the internet connection.' };
+    return { code: 'network', message: 'Could not reach the Anthropic API. Check the internet connection.' };
   }
   if (err instanceof Anthropic.APIError) {
-    return { code: 'api', message: `The Claude API returned an error (${err.status ?? 'unknown'}). Try again shortly.` };
+    return { code: 'api', message: `The Anthropic API returned an error (${err.status ?? 'unknown'}). Try again shortly.` };
   }
   if (/api[_ ]?key|auth/i.test(String(err?.message))) {
-    return { code: 'auth', message: 'No Claude API credentials were found on the server.' };
+    return { code: 'auth', message: 'No Anthropic API credentials were found on the server.' };
   }
   return { code: 'unknown', message: 'The assistant hit an unexpected error.' };
 }
@@ -161,7 +161,7 @@ router.post('/chat', perVisitorLimit, express.json({ limit: '120kb' }), async (r
 
     const message = await stream.finalMessage();
     if (message.stop_reason === 'refusal') {
-      send({ type: 'refusal', message: 'Claude declined to answer this one. Try rephrasing the question.' });
+      send({ type: 'refusal', message: 'The AI declined to answer this one. Try rephrasing the question.' });
     } else {
       send({ type: 'done', stopReason: message.stop_reason, model: message.model });
     }

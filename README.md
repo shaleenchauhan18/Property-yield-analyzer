@@ -52,7 +52,7 @@ The two answers usually live in different tools: a map in one tab and a spreadsh
 | **Saved properties** | Save, reload and delete properties. MongoDB is used when configured; otherwise in-memory storage mirrored to the browser's `localStorage`. |
 | **Comparison** | Compare up to 3 saved properties side by side across yield, location, area prices, loan and exit figures, with the best value in each key row highlighted. **Download CSV** exports the table for Excel. |
 | **Shareable link** | **Copy share link** encodes the pin, circle category and every input in the URL, so anyone opening it sees the same deal. |
-| **AI deal assistant** | An **Ask AI** drawer (or press `/`) answers questions about the deal on screen, such as "what rent gives a 7% yield?" or "which saved property is strongest?". It sends Claude a compact summary of the pin, inputs, results, loan, exit and saved properties, and streams the answer back. Quick questions also sit in the Returns panel. |
+| **AI deal assistant** | An **Ask AI** drawer (or press `/`) answers questions about the deal on screen, such as "what rent gives a 7% yield?" or "which saved property is strongest?". It sends the AI model a compact summary of the pin, inputs, results, loan, exit and saved properties, and streams the answer back. Quick questions also sit in the Returns panel. |
 | **Light, dark and auto themes** | A switch in the top bar picks light, dark or auto (follows the system setting). The choice is remembered, and the charts and map restyle to match. |
 | **Investment brief** | A print-optimised one-page A4 summary that saves to PDF through the browser's print dialog. See the [sample brief](docs/sample-investment-brief.pdf). |
 
@@ -264,10 +264,10 @@ An all-cash IRR is also computed from `[−C, NCFₙ…, + S × (1 − s)]`, so 
 The assistant runs through the server, so no credentials ever reach the browser.
 
 1. The browser builds a compact JSON summary of the screen (about 3 KB): pin and accessibility score, circle-rate category, every input, the computed results, loan and exit figures, the 10-year projection and up to 12 saved properties.
-2. `POST /api/assistant/chat` receives the conversation (up to 24 messages) and that summary. The server validates it, attaches the summary to the latest question inside a `<deal_context>` block, and calls Claude with a fixed system prompt that explains the app's formulas and how to answer.
+2. `POST /api/assistant/chat` receives the conversation (up to 24 messages) and that summary. The server validates it, attaches the summary to the latest question inside a `<deal_context>` block, and calls Anthropic's API with a fixed system prompt that explains the app's formulas and how to answer.
 3. The reply streams back to the browser as server-sent events, which the drawer renders as it arrives. A **Stop** button cancels the request.
 
-Request settings: model `claude-opus-5-5`, effort `medium`, automatic prompt caching, and server-side refusal fallback (`fallbacks: "default"`), so a declined request is retried on another model before an error is shown.
+Request settings: the model set in `ASSISTANT_MODEL`, effort `medium`, automatic prompt caching, and server-side refusal fallback (`fallbacks: "default"`), so a declined request is retried on another model before an error is shown.
 
 Without credentials the app works normally and the drawer shows the setup steps. Errors such as a bad key, rate limits or no credits come back as a plain message with a **Try again** button.
 
@@ -304,7 +304,7 @@ The app never needs a database to run:
 | `GET` | `/api/health` | — | `{ status, uptime, database: { configured, connected, lastError } }` |
 | `POST` | `/api/analyze/location` | `{ lat, lng }` | `{ score, rating, breakdown[], counts, points, radiusMeters, cached, stale?, fetchedAt }`. `points` holds `[lat, lng, name, kind]` samples per factor. `400` for bad coordinates, `504` if every mirror fails |
 | `GET` | `/api/analyze/cache/stats` | — | `{ entries }` |
-| `GET` | `/api/assistant/status` | — | `{ available, model }`. `available` is whether the server found Claude credentials |
+| `GET` | `/api/assistant/status` | — | `{ available, model }`. `available` is whether the server found Anthropic API credentials |
 | `POST` | `/api/assistant/chat` | `{ messages: [{ role, content }], context }` | Server-sent events: `text` chunks, then `done`, `refusal` or `error { code, message }`. `400` for an invalid conversation |
 | `GET` | `/api/properties` | — | `{ storage: 'mongo' \| 'memory', properties[] }` |
 | `POST` | `/api/properties` | property object (see above) | `201 { storage, property }`. `200` if the `clientId` already exists, `400 { error, details[] }` if invalid |
@@ -335,7 +335,7 @@ Open **http://localhost:3000**.
 - `npm run dev` restarts the server automatically when files change (`node --watch`).
 - To use MongoDB, set `MONGO_URI` in `server/.env`, for example `mongodb://127.0.0.1:27017/property-yield-analyzer` or a MongoDB Atlas connection string. The *Saved Properties* badge shows **MongoDB** when it's connected.
 
-**Turning on the AI assistant (optional):** the server needs Claude API credentials. Either sign in once with the [Anthropic CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) by running `ant auth login`, or put `ANTHROPIC_API_KEY=...` in `server/.env`. Then restart with `npm start`. API usage is billed to your Claude Console account.
+**Turning on the AI assistant (optional):** the server needs Anthropic API credentials. Either sign in once with the Anthropic CLI by running `ant auth login`, or put `ANTHROPIC_API_KEY=...` in `server/.env`. Then restart with `npm start`. API usage is billed to your Anthropic Console account.
 
 **Exporting a brief:** set up a deal, then click **Export Investment Brief** → **Print / Save PDF**, and choose *Save as PDF* as the destination. Pressing `Ctrl+P` anywhere in the app also prints the brief instead of the dashboard.
 
@@ -350,8 +350,8 @@ All variables are optional and live in `server/.env`:
 | `CACHE_TTL_MINUTES` | `30` | How long a location analysis stays fresh |
 | `OVERPASS_URLS` | 4 public mirrors | Comma-separated Overpass endpoints, in order of preference |
 | `OVERPASS_TIMEOUT_MS` | `30000` | Timeout for a single Overpass attempt |
-| `ANTHROPIC_API_KEY` | *(unset)* | Claude API key for the assistant. Not needed if you signed in with `ant auth login` |
-| `ASSISTANT_MODEL` | `claude-opus-5-5` | Claude model used by the assistant |
+| `ANTHROPIC_API_KEY` | *(unset)* | Anthropic API key for the assistant. Not needed if you signed in with `ant auth login` |
+| `ASSISTANT_MODEL` | Anthropic's current Opus model | AI model used by the assistant (the default is set in `server/routes/assistant.js`) |
 | `ASSISTANT_EFFORT` | `medium` | How hard the model thinks: `low`, `medium`, `high` |
 | `OVERPASS_BUDGET_MS` | `60000` | Total time allowed across all retries and mirrors |
 | `ASSISTANT_HOURLY_LIMIT` | `20` | Assistant questions each visitor may ask per hour (`0` = no limit) |
@@ -393,7 +393,7 @@ Free services sleep after 15 minutes without visits, so the first visit afterwar
 │   ├── server.js           Express app, static hosting, start-up
 │   ├── routes/
 │   │   ├── analyze.js      Overpass query, failover, scoring
-│   │   ├── assistant.js    Claude assistant route with streaming
+│   │   ├── assistant.js    AI assistant route with streaming
 │   │   └── properties.js   Validation and CRUD routes
 │   ├── models/
 │   │   └── Property.js     Mongoose schema with 2dsphere index

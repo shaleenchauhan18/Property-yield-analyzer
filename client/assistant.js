@@ -130,7 +130,7 @@ export function initAssistant(getContext) {
   function renderIntro() {
     const setup = status.available === false
       ? `<div class="assistant-setup">
-          <p><strong>Connect Claude to turn the assistant on.</strong> The rest of the app works without it.</p>
+          <p><strong>Connect an Anthropic API key to turn the assistant on.</strong> The rest of the app works without it.</p>
           <ol>
             <li>Sign in with the Anthropic CLI: <code>ant auth login</code>, or add <code>ANTHROPIC_API_KEY=…</code> to <code>server/.env</code>.</li>
             <li>Restart the server with <code>npm start</code>.</li>
@@ -223,7 +223,7 @@ export function initAssistant(getContext) {
     } else {
       history.pop();
       const hint = failure?.code === 'auth' || status.available === false
-        ? ' Add Claude credentials on the server (see the setup steps when you clear the chat).'
+        ? ' Add Anthropic API credentials on the server (see the setup steps when you clear the chat).'
         : '';
       body.innerHTML = `<p class="msg-error">${escapeHTML(failure?.message || 'No answer came back.')}${escapeHTML(hint)}</p>
         <button type="button" class="btn btn-quiet btn-sm retry" data-prompt="${escapeHTML(text)}">Try again</button>`;
