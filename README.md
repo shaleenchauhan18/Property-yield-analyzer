@@ -2,6 +2,8 @@
 
 A full-stack web app that helps business owners and investors judge a commercial property in one place. It scores how accessible a site is, using live OpenStreetMap data, benchmarks the price against Delhi's government circle rates, and models the rental yield, loan EMI, 10-year cash flow and total return on sale, with sliders to stress-test every assumption.
 
+**Live demo:** [property-yield-analyzer.onrender.com](https://property-yield-analyzer.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take up to a minute while the server wakes up.
+
 ![Dashboard overview](docs/screenshots/dashboard.png)
 <!-- Screenshot placeholder: add docs/screenshots/dashboard.png -->
 
