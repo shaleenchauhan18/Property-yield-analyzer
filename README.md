@@ -4,7 +4,7 @@ A full-stack web app that helps business owners and investors judge a commercial
 
 **Live demo:** [property-yield-analyzer.onrender.com](https://property-yield-analyzer.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take up to a minute while the server wakes up.
 
-![Dashboard with a scored Connaught Place site on the satellite map](docs/screenshots/dashboard.png)
+![Demo: searching for Connaught Place, scoring the site, stress-testing the deal and switching to the dark theme](docs/demo.gif)
 
 ---
 
