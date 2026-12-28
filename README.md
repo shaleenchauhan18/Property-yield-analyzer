@@ -403,6 +403,7 @@ Free services sleep after 15 minutes without visits, so the first visit afterwar
 │   │   ├── propertyStore.js  Mongo and in-memory repositories
 │   │   └── rateLimit.js    Per-visitor and daily request limits
 │   └── .env.example
+├── tests/                  Unit tests (npm test)
 ├── docs/
 │   ├── sample-investment-brief.pdf
 │   └── screenshots/
