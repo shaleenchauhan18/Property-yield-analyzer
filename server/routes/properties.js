@@ -28,6 +28,7 @@ const CIRCLE_CATEGORIES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const optionalText = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const toCoordinate = (v) => (isNum(v) || (typeof v === 'string' && v.trim()) ? Number(v) : NaN);
 const optionalNumber = (v) => (v === null || v === undefined ? null : isNum(v) ? v : NaN);
 
 function validateProperty(body) {
@@ -38,8 +39,8 @@ function validateProperty(body) {
   if (!propertyName) errors.push('propertyName is required');
   else if (propertyName.length > 120) errors.push('propertyName must be 120 characters or fewer');
 
-  const lat = Number(src.location?.lat);
-  const lng = Number(src.location?.lng);
+  const lat = toCoordinate(src.location?.lat);
+  const lng = toCoordinate(src.location?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     errors.push('location.lat (-90..90) and location.lng (-180..180) are required');
   }
