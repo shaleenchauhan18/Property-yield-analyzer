@@ -26,11 +26,8 @@ class TTLCache {
     this.prune();
   }
 
+  // Expired entries stay until the size limit pushes them out, so getStale can still serve them.
   prune() {
-    const now = Date.now();
-    for (const [key, entry] of this.store) {
-      if (now > entry.expiresAt) this.store.delete(key);
-    }
     while (this.store.size > this.maxEntries) {
       this.store.delete(this.store.keys().next().value);
     }
